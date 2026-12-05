@@ -1,5 +1,5 @@
 import http from 'node:http';
-import {createHmac,timingSafeEqual} from 'node:crypto';
+import {createHmac,timingSafeEqual,randomBytes,createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 const key=process.env.GEMINI_API_KEY?.trim();
 const groqKey=process.env.GROQ_API_KEY?.trim();
@@ -204,33 +204,56 @@ function cleanAnswer(text){
 let active=0;const limits=new Map();
 function json(res,status,body){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));}
 const publicPage=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Viaja con Lorvia</title><link rel="icon" href="/favicon.ico?v=3"><link rel="apple-touch-icon" href="/lorvia-logo.png?v=3"><style>body{background:#000;color:#e5eee9;font:16px/1.65 system-ui,sans-serif;margin:0}main{max-width:780px;margin:auto;padding:38px 22px}header{display:flex;align-items:center;gap:15px}header img{width:82px;height:82px;object-fit:contain}h1{font:48px Georgia,serif;color:#79d3bc;margin:0}h2{color:#d4f0e6;line-height:1.2}section{border:1px solid #23443b;border-radius:16px;padding:22px;margin:24px 0}a{color:#79d3bc}a.button{display:inline-block;background:#79d3bc;color:#08221a;border-radius:9px;padding:12px 18px;text-decoration:none;font-weight:700}small{color:#b2c2bb}.tag{letter-spacing:.12em;font-size:12px;color:#79d3bc}footer{border-top:1px solid #23443b;padding-top:20px;color:#b2c2bb}</style></head><body><main><header><img src="/lorvia-logo.png?v=3" alt="Logo de Lorvia"><div><div class="tag">VIAJA CON</div><h1>Lorvia</h1></div></header><p>Viaja responsable y seguro. Cuidémonos.</p><h2>Descubre Chile con conciencia turística.</h2><p>Somos un proyecto piloto de inteligencia turística sustentable nacido en Temuco, La Araucanía. Queremos crecer contigo y contribuir a la conservación de nuestro patrimonio, la naturaleza y la economía local.</p><section><div class="tag">NUESTRA VISIÓN Y PROPÓSITO</div><h2>Viajar también es cuidar.</h2><p>Nos inspira la Estrategia Nacional de Turismo Sostenible 2035 de Chile. Prefiere restaurantes familiares, emprendimientos y productos del territorio. Respeta las comunidades, los senderos habilitados y las indicaciones de seguridad.</p></section><section><div class="tag">BETA POR INVITACIÓN · 18+</div><h2>Prueba nuestro asistente turístico.</h2><p>Por ahora, el chat y el planificador con IA están disponibles para adultos invitados al piloto. Incluyen itinerarios, movilidad, recomendaciones, seguridad y generación de PDF.</p><p><small>Las consultas se envían a proveedores externos de IA (Google Gemini o Groq). Google puede utilizar las consultas gratuitas para mejorar sus productos. No ingreses datos personales, sensibles ni confidenciales. Las respuestas pueden contener errores y no sustituyen información oficial ni asistencia de emergencia.</small></p><a class="button" href="/beta">Ingresar a la beta privada</a></section><footer><strong>Lorena Aracely Carril · Fundadora y CEO</strong><br>Administración en Turismo Sustentable · Universidad Mayor de Temuco<br>Proyecto independiente, sin afiliación oficial a organismos públicos.</footer></main></body></html>`;
-function page(res,content){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"});return res.end(content);}
+function page(res,content){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; form-action 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"});return res.end(content);}
 let betaDay='',betaCalls=0;
-const signAge=exp=>createHmac('sha256',token).update('lorvia-adult:'+exp).digest('hex');
-function adultSession(req){if(!publicLanding||!token)return false;const value=(req.headers.cookie||'').match(/(?:^|;\s*)lorvia_adult=(\d+)\.([a-f0-9]{64})(?:;|$)/);if(!value||Number(value[1])<=Date.now()||Number(value[1])>Date.now()+86400000)return false;return timingSafeEqual(Buffer.from(value[2],'hex'),Buffer.from(signAge(value[1]),'hex'));}
-const adultNotice=`<div style="max-width:1100px;margin:12px auto;padding:12px 18px;border:1px solid #28483e;border-radius:12px;color:#c9e5dd;font:14px/1.5 system-ui"><strong>Beta pública de Lorvia</strong> · <a style="color:#79d3bc" href="/acceso">Activar asistente IA (18+)</a>. Las herramientas locales no necesitan cuenta. No ingreses datos personales. <a style="color:#79d3bc" href="/acceso">Privacidad y uso</a>.</div>`;
-const adultActiveNotice=`<div style="max-width:1100px;margin:12px auto;padding:12px 18px;border:1px solid #28483e;border-radius:12px;color:#c9e5dd;font:14px/1.5 system-ui"><strong>Beta de IA para adultos</strong> · Tus consultas se envían a Groq; evita datos personales. <a style="color:#79d3bc" href="/acceso">Privacidad y uso</a>.</div>`;
-const agePage=`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lorvia · Beta IA</title><style>body{background:#000;color:#e5eee9;font:16px/1.6 system-ui;margin:0}main{max-width:620px;margin:50px auto;padding:24px}img{width:70px}button{background:#79d3bc;color:#08221a;border:0;border-radius:10px;padding:14px;font:inherit;font-weight:bold;cursor:pointer}a{color:#79d3bc}h1{color:#79d3bc}</style><main><img src="/lorvia-logo.png" alt="Lorvia"><h1>Asistente turístico · Beta 18+</h1><p>El asistente de IA está destinado exclusivamente a personas mayores de 18 años. Si eres menor, puedes utilizar las herramientas locales sin IA.</p><p>Al activar el asistente, tus consultas y respuestas se procesan mediante Groq. No incluyas nombres, domicilios, documentos ni información sensible. Groq puede conservar datos según sus condiciones y configuración; consulta su <a href="https://groq.com/privacy-policy">política de privacidad</a>. Lorvia utiliza una cookie de sesión durante 24 horas para recordar tu confirmación; no necesitas crear una cuenta.</p><p>La IA puede equivocarse. No sustituye a servicios de emergencia ni a fuentes oficiales. El acceso gratuito tiene límites de uso.</p><form action="/acceso" method="post"><button type="submit" name="adult" value="yes">Tengo 18 años o más y acepto continuar</button></form><p><a href="/">Volver a las herramientas locales</a></p></main></html>`;
+const oauthId=process.env.GOOGLE_CLIENT_ID?.trim(),oauthSecret=process.env.GOOGLE_CLIENT_SECRET?.trim();
+const callback='https://viaja-con-lorvia.onrender.com/auth/google/callback';
+const approved=new Set((process.env.LORVIA_ADULT_EMAILS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean));
+const oauthReady=!!(oauthId&&oauthSecret&&token);
+const signed=(kind,data)=>{const v=Buffer.from(JSON.stringify(data)).toString('base64url');return v+'.'+createHmac('sha256',token).update(kind+':'+v).digest('hex');};
+function readSigned(req,name,kind){try{if(!token)return null;const val=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1);if(!val||val.length>4096)return null;const [v,sig,...rest]=val.split('.');if(rest.length||!v||!(/^[a-f0-9]{64}$/).test(sig||''))return null;const expected=createHmac('sha256',token).update(kind+':'+v).digest();if(!timingSafeEqual(expected,Buffer.from(sig,'hex')))return null;const d=JSON.parse(Buffer.from(v,'base64url').toString());return d.exp>Date.now()?d:null;}catch{return null;}}
+const cookie=(name,value,maxAge)=>name+'='+value+'; Path=/; Max-Age='+maxAge+'; HttpOnly; SameSite=Lax'+(process.env.RENDER==='true'?'; Secure':'');
+function adultSession(req){const d=readSigned(req,'lorvia_session','session');return publicLanding&&d&&typeof d.sub==='string'&&approved.has(d.email)?d:null;}
+function redirect(res,url,cookies=[]){res.writeHead(303,{'Location':url,'Set-Cookie':cookies,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();}
+const adultNotice=`<div style="max-width:1100px;margin:12px auto;padding:12px 18px;border:1px solid #28483e;border-radius:12px;color:#c9e5dd;font:14px/1.5 system-ui"><strong>Beta de Lorvia</strong> · <a style="color:#79d3bc" href="/acceso">Continuar con Google</a> para activar la IA del piloto adulto. Las herramientas locales están disponibles sin cuenta.</div>`;
+const adultActiveNotice=`<div style="max-width:1100px;margin:12px auto;padding:12px 18px;border:1px solid #28483e;border-radius:12px;color:#c9e5dd;font:14px/1.5 system-ui"><strong>Sesión iniciada con Google</strong> · Asistente piloto 18+. No ingreses datos personales ni confidenciales. <a style="color:#79d3bc" href="/acceso">Privacidad y uso</a>. <form action="/auth/logout" method="post" style="display:inline"><button type="submit">Cerrar sesión</button></form></div>`;
+function loginPage(message=''){return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ingresar a Lorvia</title><link rel="icon" href="/favicon.ico"><style>body{background:#000;color:#e5eee9;font:16px/1.6 system-ui;margin:0}main{max-width:560px;margin:50px auto;padding:24px}img{width:80px}button{background:#fff;color:#222;border:1px solid #aaa;border-radius:8px;padding:12px 20px;font:inherit;font-weight:600;cursor:pointer}a,h1{color:#79d3bc}label{display:block;margin:16px 0}small{color:#a8bdb5}</style></head><body><main><img src="/lorvia-logo.png" alt="Lorvia"><h1>¡Bienvenido a Lorvia!</h1><p>Inicia sesión con tu cuenta de Google para participar en nuestro piloto de IA para adultos de Chile. No necesitas una contraseña de Lorvia.</p>${message?'<p role="alert">'+message+'</p>':''}<p>El acceso a Gemini y Groq se habilita para cuentas de participantes adultos previamente autorizadas. La cuenta de Google no verifica tu edad por sí sola.</p><p>Usamos tu correo verificado y un identificador de Google únicamente para controlar el acceso y las cuotas. No solicitamos acceso a Gmail, contactos ni Drive. Guardamos una cookie de sesión por hasta 24 horas. Tus consultas se envían a Gemini o Groq; Google puede usar las consultas gratuitas para mejorar sus productos. No escribas datos personales, sensibles o confidenciales. <a href="https://ai.google.dev/gemini-api/terms">Condiciones de Gemini</a> · <a href="https://groq.com/privacy-policy">Privacidad de Groq</a>.</p>${oauthReady?'<form action="/auth/google" method="post"><label><input type="checkbox" name="adult" value="yes" required> Tengo 18 años o más, participo en Chile y acepto estas condiciones de uso y privacidad.</label><button type="submit">Continuar con Google</button></form>':'<p>El inicio de sesión aún está en configuración.</p>'}<p><a href="/">Volver a Lorvia</a></p><small>Viaja responsable y seguro. Cuidémonos.</small></main></body></html>`;}
+const dailyUsers=new Map();let userDay='';
+function consumeUser(sub){const day=new Date().toISOString().slice(0,10);if(day!==userDay){dailyUsers.clear();userDay=day;}const n=dailyUsers.get(sub)||0;if(n>=12)return false;dailyUsers.set(sub,n+1);return true;}
 function publicHtml(adult){return html.replace(/<body[^>]*>/i,m=>m+(adult?adultActiveNotice:adultNotice)).replace("real?'● IA conectada al servidor':'● Modo demostración'","x.online?'● IA conectada al servidor':'● Guía local · sin IA en línea'");}
 function consumeDaily(){const day=new Date().toISOString().slice(0,10);if(day!==betaDay){betaDay=day;betaCalls=0;}if(betaCalls>=150)return false;betaCalls++;return true;}
 const server=http.createServer(async(req,res)=>{try{
 if(req.method==='GET'&&new URL(req.url,'http://localhost').pathname==='/lorvia-logo.png'){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(brandIcon);}
 if(req.method==='GET'&&new URL(req.url,'http://localhost').pathname==='/favicon.ico'){res.writeHead(200,{'Content-Type':'image/x-icon','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(favicon);}
 const path=new URL(req.url,'http://localhost').pathname;
-if(publicLanding&&path==='/acceso'){
- if(req.method==='GET')return page(res,agePage);
- if(req.method==='POST'){
-  if(req.headers['sec-fetch-site']==='cross-site'||!String(req.headers['content-type']).startsWith('application/x-www-form-urlencoded'))return json(res,403,{error:'Solicitud no válida.'});
-  let form='';for await(const chunk of req){form+=chunk;if(form.length>200)return json(res,413,{error:'Solicitud demasiado larga.'});}
-  if(new URLSearchParams(form).get('adult')!=='yes')return json(res,403,{error:'Confirma tu edad para activar la IA.'});
-  const exp=String(Date.now()+86400000);res.writeHead(303,{'Location':'/','Set-Cookie':'lorvia_adult='+exp+'.'+signAge(exp)+'; Path=/; Max-Age=86400; HttpOnly; SameSite=Strict'+(process.env.RENDER==='true'?'; Secure':''),'Cache-Control':'no-store'});return res.end();
- }
- return json(res,405,{error:'Método no permitido.'});
+if(publicLanding&&req.method==='GET'&&path==='/acceso')return page(res,loginPage());
+if(publicLanding&&path==='/auth/google'&&req.method==='POST'){
+ if(!oauthReady)return page(res,loginPage('Inicio de sesión aún no configurado.'));
+ if(req.headers['sec-fetch-site']==='cross-site'||!String(req.headers['content-type']).startsWith('application/x-www-form-urlencoded'))return json(res,403,{error:'Solicitud no válida.'});
+ let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>1000)return json(res,413,{error:'Solicitud demasiado larga.'});}
+ if(new URLSearchParams(raw).get('adult')!=='yes')return page(res,loginPage('Confirma que tienes 18 años o más.'));
+ const state=randomBytes(32).toString('base64url'),verifier=randomBytes(48).toString('base64url');
+ const params=new URLSearchParams({client_id:oauthId,redirect_uri:callback,response_type:'code',scope:'openid email',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',prompt:'select_account'});
+ return redirect(res,'https://accounts.google.com/o/oauth2/v2/auth?'+params,[cookie('lorvia_oauth',signed('oauth',{state,verifier,exp:Date.now()+600000}),600)]);
 }
+if(publicLanding&&path==='/auth/google/callback'&&req.method==='GET'){
+ const flow=readSigned(req,'lorvia_oauth','oauth'),q=new URL(req.url,'http://localhost').searchParams;
+ if(!oauthReady||!flow||q.get('state')!==flow.state||!q.get('code'))return redirect(res,'/acceso',[cookie('lorvia_oauth','',0)]);
+ try{
+ const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:oauthId,client_secret:oauthSecret,code:q.get('code'),redirect_uri:callback,grant_type:'authorization_code',code_verifier:flow.verifier}),signal:AbortSignal.timeout(12000)});
+ const t=await r.json();if(!r.ok||!t.access_token)throw Error('oauth');
+ const u=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+t.access_token},signal:AbortSignal.timeout(12000)});const p=await u.json();
+ if(!u.ok||p.email_verified!==true||typeof p.sub!=='string'||typeof p.email!=='string')throw Error('userinfo');
+ const email=p.email.toLowerCase();
+ if(!approved.has(email)){res.setHeader('Set-Cookie',[cookie('lorvia_oauth','',0),cookie('lorvia_session','',0)]);return page(res,loginPage('Tu cuenta todavía no está autorizada para el piloto adulto. Puedes seguir utilizando las herramientas locales.'));}
+ return redirect(res,'/',[cookie('lorvia_oauth','',0),cookie('lorvia_session',signed('session',{sub:p.sub,email,exp:Date.now()+86400000}),86400)]);
+ }catch{return redirect(res,'/acceso',[cookie('lorvia_oauth','',0)]);}
+}
+if(publicLanding&&path==='/auth/logout'&&req.method==='POST'){if(req.headers['sec-fetch-site']==='cross-site')return json(res,403,{error:'Origen no permitido.'});return redirect(res,'/',[cookie('lorvia_session','',0)]);}
 if(!publicLanding&&token&&req.headers.authorization!=='Basic '+Buffer.from('lorvia:'+token).toString('base64')){res.writeHead(401,{'WWW-Authenticate':'Basic realm="Lorvia privada"'});return res.end('Acceso privado');}
 const adult=adultSession(req);
 if(req.method==='GET'&&(path==='/'||path==='/beta'))return page(res,publicLanding?publicHtml(adult):html);
-if(req.method==='GET'&&path==='/api/status')return json(res,200,{ai:publicLanding||!!(key||groqKey),online:publicLanding?!!(adult&&groqKey):!!(key||groqKey),provider:publicLanding?(adult&&groqKey?'groq':'local'):key?'gemini':groqKey?'groq':'local',backup:!publicLanding&&!!groqKey});
+if(req.method==='GET'&&path==='/api/status')return json(res,200,{ai:publicLanding||!!(key||groqKey),online:publicLanding?!!(adult&&(key||groqKey)):!!(key||groqKey),provider:publicLanding?(adult?(key?'gemini':groqKey?'groq':'local'):'local'):key?'gemini':groqKey?'groq':'local',backup:!!groqKey&&(!publicLanding||!!adult)});
 if(req.method!=='POST'||path!=='/api/ask')return json(res,404,{error:'Ruta no encontrada.'});
 if(!publicLanding&&!key&&!groqKey)return json(res,503,{error:'El servidor está en demostración. Configura GEMINI_API_KEY o GROQ_API_KEY en Render.'});
 if(!String(req.headers['content-type']).startsWith('application/json'))return json(res,415,{error:'Formato no permitido.'});
@@ -242,7 +265,7 @@ const latest=messages.at(-1).content;
  if(explicitMarket(latest)&&temucoMention(messages.map(m=>m.content).join(' ')))return json(res,200,{answer:sourcesLast(responseLanguage(latest)==='es'?mercadoNotice:marketCorrection(latest,body.kind)),source:'local',model:null});
  active++;try{
  const contextQuery=messages.filter(m=>m.role==='user').map(m=>m.content).join(' ');
- if(publicLanding&&(!adult||!groqKey||!consumeDaily()))return json(res,200,{answer:sourcesLast(localAnswer(latest+(temucoMention(latest)?'':temucoMention(contextQuery)?' Temuco':''),body.kind,[])),source:'local',model:null});
+ if(publicLanding&&(!adult||!(key||groqKey)||!consumeUser(adult.sub)))return json(res,200,{answer:sourcesLast(localAnswer(latest+(temucoMention(latest)?'':temucoMention(contextQuery)?' Temuco':''),body.kind,[])),source:'local',model:null});
  const evidence=await retrieveOfficial(contextQuery,body.kind);
  const verifiedContext=(temucoMention(contextQuery)||/isla caut[ií]n|feria pinto|cerro [ñn]ielol/i.test(contextQuery)?localFacts+'\n'+(hotelQuery(contextQuery)||body.kind==='trip'?hotelSnapshot+'\nFuente: '+official.hotels:''):'')+'\n'+evidence.map(e=>'PÁGINA OFICIAL RECUPERADA '+e.date+' | '+e.label+' | '+e.url+'\n'+e.text).join('\n---\n');
  const mobilityContext=(temucoMention(contextQuery)||/isla cautin|feria pinto|cerro nielol|museo (?:nacional )?ferroviario/.test(normalizeText(contextQuery)))&&(body.kind==='trip'||transitQuery(contextQuery))?'\n'+transitFacts:'';
@@ -260,12 +283,13 @@ const payload=JSON.stringify({systemInstruction:{parts:[{text:augmented}]},conte
  const tried=[];
  // Una llamada por modelo, con pausas tras fallos transitorios. Primero Gemini principal,
  // luego Groq (si está configurado), después otros modelos Gemini y catálogo local.
- const routes=publicLanding?[{provider:'groq',id:groqModel}]:[...(key?[{provider:'gemini',id:model}]:[]),...(groqKey?[{provider:'groq',id:groqModel}]:[]),...(key?models.filter(m=>m!==model).map(id=>({provider:'gemini',id})):[])];
+ const routes=[...(key?[{provider:'gemini',id:model}]:[]),...(groqKey?[{provider:'groq',id:groqModel}]:[]),...(key?models.filter(m=>m!==model).map(id=>({provider:'gemini',id})):[])];
  const deadline=Date.now()+65000;
  for(const route of routes){
   const current=route.id, provider=route.provider, slot=provider+':'+current;
   if((cooldown.get(slot)||0)>Date.now())continue;
   const remaining=deadline-Date.now();if(remaining<3000)break;
+  if(publicLanding&&!consumeDaily())break;
   let upstream,data,status;
   try{
    if(provider==='gemini'){
