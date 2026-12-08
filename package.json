@@ -4,9 +4,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "qrcode": "1.5.4",
+    "read-excel-file": "9.3.25"
   },
   "engines": {
     "node": ">=22"
+  },
+  "devDependencies": {
+    "fflate": "0.8.4"
   }
 }

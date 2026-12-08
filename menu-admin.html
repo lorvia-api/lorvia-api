@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gestión de cartas · Viaja con Lorvia</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#000;color:#e1e8e7;font:1rem/1.55 system-ui}main{max-width:950px;margin:auto;padding:1rem}a,h2{color:#79d3bc}section,fieldset{padding:1rem;margin:1rem 0;border:1px solid #3b7565;border-radius:.75rem;background:#081711}label{display:block;margin:.4rem 0}input:not([type=checkbox]),select,textarea{width:100%;max-width:100%;font:inherit;padding:.4rem;background:#111;color:#e1e8e7;border:1px solid #79d3bc;border-radius:.35rem}button{font:inherit;margin:.4rem .4rem .4rem 0;padding:.45rem .7rem;border:0;border-radius:.45rem;background:#79d3bc;color:#001a12}:focus-visible{outline:3px solid #fff;outline-offset:3px}button:disabled{opacity:.6}table{border-collapse:collapse}th,td{padding:.3em .55em;text-align:left;border-bottom:1px solid #3b7565}.table{overflow:auto}
+</style>
+<main>
+<a href="/conecta">Lorvia Conecta</a> <a id="founder" href="/fundadora" hidden>Panel Ejecutivo</a>
+<h1>Carta Digital Multilingüe</h1>
+<p id="status" role="status"></p>
+<label>Establecimiento <select id="business"><option value="">Selecciona una ficha gastronómica</option></select></label>
+<section id="workspace" hidden>
+<h2>Cargar carta</h2>
+<label>PDF, Excel (.xlsx) o foto (.jpg, .png, .webp), hasta 4 MB <input id="file" type="file" accept=".pdf,.xlsx,.jpg,.jpeg,.png,.webp"></label>
+<button id="extract">Extraer productos</button>
+<a id="original" hidden>Descargar original guardado</a>
+<h2>Editar borrador en español</h2>
+<p>Compara cada dato con el original. Deja vacía cualquier información que el establecimiento no haya confirmado.</p>
+<form id="editor">
+<div id="items"></div>
+<button type="button" id="add">Agregar producto</button>
+<button type="submit">Guardar borrador</button>
+</form>
+<div id="review" hidden>
+<label><input id="reviewed" type="checkbox"> Revisé el borrador guardado y confirmé los datos con el establecimiento.</label>
+<button id="publish">Publicar versión revisada</button>
+</div>
+<div id="live" hidden><a id="public-url">Abrir carta publicada</a> · <a id="qr-url">Descargar QR permanente</a></div>
+</section>
+<section id="analytics" hidden>
+<h2>Estadísticas de los últimos 30 días</h2>
+<p>Las aperturas cuentan visitas al enlace QR. El costo se calcula con los tokens informados y las tarifas configuradas cuando están disponibles.</p>
+<div id="metrics" class="table"></div>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const fields = { name:'Nombre original', category:'Categoría', description:'Descripción', ingredients:'Ingredientes declarados', culture:'Significado cultural revisado', price_clp:'Precio exacto en CLP', allergens:'Alérgenos declarados', availability:'Disponibilidad informada' };
+let revision = null, dirty = false, busy = false, attachment = null;
+const endpoint = () => '/api/cartas/' + $('business').value;
+function el(tag, value) {
+  const element = document.createElement(tag);
+  element.textContent = value;
+  return element;
+}
+async function api(path, method = 'GET', body) {
+  const response = await fetch(path, { method, headers: body ? {'Content-Type':'application/json'} : {}, body: JSON.stringify(body) });
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error);
+  return data;
+}
+function changed() { dirty = true; $('reviewed').checked = false; }
+function add(item = {}) {
+  const fieldset = el('fieldset', '');
+  fieldset.append(el('legend', 'Producto'));
+  for (const [key, name] of Object.entries(fields)) {
+    const label = el('label', name);
+    const input = document.createElement('input');
+    input.name = key;
+    input.value = item[key] ?? '';
+    if (key === 'name') { input.required = true; input.maxLength = 150; }
+    else if (key === 'price_clp') { input.type = 'number'; input.min = 0; input.max = 100000000; input.step = 1; }
+    else input.maxLength = 500;
+    label.append(input);
+    fieldset.append(label);
+  }
+  const remove = el('button', 'Quitar producto');
+  remove.type = 'button';
+  remove.onclick = () => { fieldset.remove(); changed(); };
+  fieldset.append(remove);
+  $('items').append(fieldset);
+}
+function render(items) {
+  $('items').replaceChildren();
+  for (const item of items) add(item);
+}
+function publicLink(path) {
+  $('live').hidden = !path;
+  $('public-url').href = path || '#';
+  $('qr-url').href = path ? '/api' + path + '/qr.png' : '#';
+}
+async function load() {
+  $('workspace').hidden = true;
+  if (!$('business').value) return;
+  const data = await api(endpoint());
+  revision = data.menu?.revision ?? null;
+  attachment = null;
+  $('file').value = '';
+  $('original').hidden = !data.menu?.source_name;
+  $('original').href = endpoint() + '/original';
+  render(data.menu?.draft || []);
+  dirty = false;
+  $('reviewed').checked = false;
+  $('review').hidden = !data.canPublish;
+  publicLink(data.menu?.published ? '/carta/' + data.menu.qr_id : null);
+  $('workspace').hidden = false;
+}
+async function run(work) {
+  if (busy) return;
+  busy = true;
+  $('business').disabled = true;
+  $('status').textContent = 'Procesando…';
+  try {
+    $('status').textContent = await work() || '';
+  } catch (error) {
+    $('status').textContent = error.message;
+  } finally {
+    busy = false;
+    $('business').disabled = false;
+  }
+}
+$('business').onchange = () => run(load);
+$('editor').oninput = changed;
+$('add').onclick = () => { add(); changed(); };
+$('extract').onclick = () => run(async () => {
+  const file = $('file').files[0];
+  if (!file || file.size > 4194304) throw Error('Selecciona un archivo de hasta 4 MB.');
+  if ($('items').children.length && !confirm('¿Reemplazar los productos del editor con la extracción? El borrador guardado se conserva hasta que vuelvas a guardar.')) return;
+  const encoded = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = () => reject(Error('El archivo no se pudo leer.'));
+    reader.readAsDataURL(file);
+  });
+  const source = { name:file.name, data:encoded };
+  const result = await api(endpoint() + '/extraer', 'POST', source);
+  attachment = source;
+  render(result.items);
+  changed();
+  return 'Extracción lista para revisión.';
+});
+$('editor').onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    const items = Array.from($('items').children, fieldset => Object.fromEntries(
+      Array.from(fieldset.querySelectorAll('input'), input => [
+        input.name, input.name === 'price_clp' ? (input.value === '' ? null : Number(input.value)) : input.value
+      ])
+    ));
+    const signature = JSON.stringify(Array.from(new FormData($('editor'))));
+    const saved = await api(endpoint(), 'PUT', { items, revision, attachment });
+    revision = saved.revision;
+    if (attachment) $('original').hidden = false;
+    attachment = null;
+    dirty = signature !== JSON.stringify(Array.from(new FormData($('editor'))));
+    $('reviewed').checked = false;
+    return 'Borrador guardado.';
+  });
+};
+$('publish').onclick = () => run(async () => {
+  if (dirty || !$('reviewed').checked) throw Error('Guarda los cambios y confirma la revisión.');
+  const result = await api(endpoint() + '/publicar', 'POST', { revision, reviewed:true });
+  publicLink(result.url);
+  $('reviewed').checked = false;
+  return 'Carta publicada. Puedes descargar su QR permanente.';
+});
+run(async () => {
+  const result = await api('/api/cartas');
+  for (const business of result.businesses) {
+    const option = el('option', business.name);
+    option.value = business.id;
+    $('business').append(option);
+  }
+  if (result.businesses.length === 1) {
+    $('business').value = result.businesses[0].id;
+    await load();
+  }
+  if (result.admin) {
+    $('founder').hidden = false;
+    $('analytics').hidden = false;
+    const { items } = await api('/api/cartas/metricas');
+    if (!items.length) { $('metrics').textContent = 'Aún no hay actividad registrada.'; return; }
+    const table = el('table', '');
+    const header = el('tr', '');
+    for (const label of ['Actividad','Idioma','Total','Tokens de entrada','Tokens de salida','Costo calculado USD']) header.append(el('th', label));
+    const head = el('thead', '');
+    head.append(header);
+    const body = el('tbody', '');
+    const eventNames = { qr_open:'Aperturas QR', question:'Consultas', language:'Lecturas por idioma', extract:'Extracciones IA', translate:'Traducciones IA', answer:'Consultas a IA' };
+    for (const item of items) {
+      const row = el('tr', '');
+      for (const value of [eventNames[item.event], item.language, item.total, item.input_tokens, item.output_tokens,
+        item.known_cost_usd == null ? null : String(item.known_cost_usd) + ' (' + item.priced_events + '/' + item.total + ')']) row.append(el('td', value ?? '—'));
+      body.append(row);
+    }
+    table.append(head, body);
+    $('metrics').append(table);
+  }
+  return result.businesses.length ? '' : 'Aún no hay fichas gastronómicas registradas.';
+});
+</script>
+</html>

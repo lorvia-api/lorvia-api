@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Carta Digital · Viaja con Lorvia</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#000;color:#dce5e4;font:1rem/1.6 system-ui}main{max-width:780px;margin:auto;padding:1rem}body.large main{font-size:1.3rem}a,h2{color:#79d3bc}header img{width:58px;vertical-align:middle}h1{color:#e7eded;line-height:1.2}section{margin:1.25rem 0;padding:1rem;border:1px solid #428574;border-radius:1rem;background:#071812}article+article{border-top:1px solid #428574}button,input,select{font:inherit;padding:.45em .7em;border:1px solid #79d3bc;border-radius:.45em;margin:.25em;background:#111;color:#e7eded}button{background:#79d3bc;color:#001a12}input{max-width:100%}:focus-visible{outline:3px solid #fff;outline-offset:3px}.controls{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem}.price{font-weight:700}
+</style>
+<main>
+<header><a href="/conecta"><img src="/lorvia-logo.png" alt="Viaja con Lorvia"> Lorvia Conecta</a><h1 id="name">Carta Digital</h1></header>
+<div class="controls">
+<label>Idioma / Language <input id="lang" list="languages" maxlength="25" autocomplete="off" aria-label="Idioma o código de idioma"></label>
+<datalist id="languages"></datalist>
+<button id="change">Cambiar idioma</button>
+<button id="size" aria-pressed="false">Texto grande</button>
+<button id="read">Leer carta</button>
+<button id="stop">Detener lectura</button>
+</div>
+<p id="status" role="status"></p>
+<div id="items"></div>
+<section>
+<h2>Pregúntale a Lorvia</h2>
+<form id="conversation"><label>Consulta sobre la carta <input id="question" maxlength="600" required></label>
+<button type="submit">Consultar</button><button id="voice" type="button" hidden>Dictar consulta</button></form>
+<div id="answer" aria-live="polite"></div>
+<button id="read-answer" hidden>Leer respuesta</button>
+<p>Para confirmar alérgenos, contaminación cruzada y disponibilidad actual, consulta al personal.</p>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const endpoint = '/api' + location.pathname;
+const labels = { description:'Descripción', ingredients:'Ingredientes declarados', culture:'Significado cultural', allergens:'Alérgenos declarados', availability:'Disponibilidad informada' };
+let language = 'es', activeLoad = 0, spoken = [];
+const format = n => new Intl.NumberFormat('es-CL', { style:'currency', currency:'CLP', currencyDisplay:'code' }).format(n);
+function el(tag, value) {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  return node;
+}
+function speak(value, lang) {
+  if (!window.speechSynthesis || !value) return;
+  const message = new SpeechSynthesisUtterance(value);
+  message.lang = lang;
+  speechSynthesis.speak(message);
+}
+async function request(path, options) {
+  const response = await fetch(path, options);
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error);
+  return data;
+}
+async function load(lang, fallback = true) {
+  const seq = ++activeLoad;
+  $('status').textContent = 'Cargando carta…';
+  try {
+    const data = await request(endpoint + '?lang=' + encodeURIComponent(lang));
+    if (seq !== activeLoad) return;
+    language = data.language;
+    $('lang').value = language;
+    $('name').textContent = data.name;
+    $('items').replaceChildren();
+    $('items').lang = language;
+    const categories = new Map();
+    for (const item of data.items) {
+      const category = item.category || 'Carta';
+      if (!categories.has(category)) {
+        const group = el('section', '');
+        group.append(el('h2', category));
+        $('items').append(group);
+        categories.set(category, group);
+      }
+      const block = el('article', '');
+      block.append(el('h3', item.name), el('p', item.price_clp === null ? '—' : format(item.price_clp)));
+      for (const key of Object.keys(labels)) if (item[key]) block.append(el('p', item[key]));
+      categories.get(category).append(block);
+    }
+    $('status').textContent = '';
+  } catch (error) {
+    if (seq !== activeLoad) return;
+    if (fallback && lang !== 'es') {
+      await load('es', false);
+      if (!$('status').textContent) $('status').textContent = 'La traducción no está disponible. Mostramos la carta en español.';
+    } else $('status').textContent = error.message;
+  }
+}
+const names = new Intl.DisplayNames([navigator.language, 'es'], { type:'language' });
+for (const code of ['es','en','pt','fr','de','it','ja','ko','zh-Hans','zh-Hant','ar','hi','ru','nl']) {
+  const option = el('option', names.of(code));
+  option.value = code;
+  $('languages').append(option);
+}
+try { $('lang').value = localStorage.getItem('lorvia-menu-lang') || navigator.language; }
+catch { $('lang').value = navigator.language; }
+$('change').onclick = () => {
+  const value = $('lang').value.trim();
+  try { localStorage.setItem('lorvia-menu-lang', value); } catch {}
+  load(value);
+};
+$('size').onclick = () => $('size').setAttribute('aria-pressed', String(document.body.classList.toggle('large')));
+$('read').onclick = () => { window.speechSynthesis?.cancel(); speak($('items').innerText, language); };
+$('stop').onclick = () => window.speechSynthesis?.cancel();
+$('read-answer').onclick = () => { window.speechSynthesis?.cancel(); for (const [value, lang] of spoken) speak(value, lang); };
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SpeechRecognition) {
+  $('voice').hidden = false;
+  $('voice').onclick = () => {
+    const recognizer = new SpeechRecognition();
+    recognizer.lang = language;
+    recognizer.onresult = e => { $('question').value = e.results[0][0].transcript; };
+    recognizer.onerror = () => { $('status').textContent = 'No se pudo dictar. Puedes escribir tu consulta.'; };
+    recognizer.start();
+  };
+}
+$('conversation').onsubmit = async event => {
+  event.preventDefault();
+  $('answer').textContent = 'Consultando…';
+  $('read-answer').hidden = true;
+  const button = event.submitter;
+  if (button) button.disabled = true;
+  try {
+    const data = await request(endpoint + '/consulta?lang=' + encodeURIComponent(language), {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ question:$('question').value })
+    });
+    $('answer').replaceChildren();
+    spoken = [];
+    for (const [value, lang, label] of [[data.visitor, data.language, names.of(data.language)], [data.spanish, 'es', 'Español · personal']]) {
+      const answer = value === null ? (lang === 'es' ? 'Consulta al personal.' : '—') :
+        data.item + ' · ' + (data.field === 'price_clp' ? format(value) : value);
+      const line = el('p', answer);
+      line.lang = lang;
+      $('answer').append(el('strong', label), line);
+      spoken.push([answer, lang]);
+    }
+    $('read-answer').hidden = false;
+  } catch (error) { $('answer').textContent = error.message; }
+  finally { if (button) button.disabled = false; }
+};
+load($('lang').value);
+</script>
+</html>
