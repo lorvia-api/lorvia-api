@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {availableSlots,visitDate,investigate,summarizeBudget,discoverMuseums} from './travel-planning.mjs';
 import {destinationCatalog} from './travel-catalog.mjs';
 import {cleanAnswer,tripRequest,tripNorm,scopedPlaces,readSelection,buildItinerary,itineraryText} from './travel-response.mjs';
 import {createHmac,timingSafeEqual,randomBytes,createHash} from 'node:crypto';
@@ -172,7 +173,7 @@ async function readOfficial(label,url){
  const end=page.search(/(?:tambi[eé]n te (?:puede|podr[ií]a) interesar|otros eventos|actividades similares|experiencias similares|otras experiencias|otros parques|lugares imperdibles para ti)/i);if(end>=0)page=page.slice(0,end);
  const parts=[];const terms=/(?:tarifas?|entradas?|precios?|adultos?|nacionales?|extranjeros?|\bCLP\b|\$\s*\d|descuento|gratuidad|gratuito|accesibilidad|braille|silla de ruedas|sendero|horario|disponibilidad|restricci[oó]n|cierre|vigencia)/gi;let m;const spans=[];while((m=terms.exec(page))&&spans.length<40){const a=Math.max(0,m.index-160),b=Math.min(page.length,m.index+430);const last=spans.at(-1);if(last&&a<=last[1])last[1]=Math.max(last[1],b);else spans.push([a,b]);}for(const [a,b] of spans)parts.push(page.slice(a,b));page=(page.slice(0,2200)+'\n'+parts.join('\n')).slice(0,9500);
  }else if(label.startsWith('Registro SERNATUR')){let idx=page.search(/(?:hemos encontrado|tu búsqueda arrojó|tú búsqueda arrojó)/i);if(idx<0||!/alojamiento turístico/i.test(page.slice(idx,idx+1200)))return null;page=page.slice(idx,idx+10000);}else{const idx=page.search(/horario de atenci[oó]n|informaci[oó]n para visitar|parque urbano isla caut[ií]n|feria libre an[ií]bal pinto|museo nacional ferroviario/i);if(idx>=0)page=page.slice(Math.max(0,idx-150),idx+6500);}
- const value={label,url,text:page.slice(0,/^(?:Pases Parques|CONAF ·|CONAF tarifas|INJUV ·|SERNATUR · Accesibilidad)/.test(label)?9500:label.startsWith('Registro SERNATUR')?3500:1800),date:new Date().toISOString().slice(0,10)};sourceCache.set(url,{at:Date.now(),value});return value;
+ const value={label,url,text:page.slice(0,label.startsWith('Ficha de viaje · ')?12000:/^(?:Pases Parques|CONAF ·|CONAF tarifas|INJUV ·|SERNATUR · Accesibilidad)/.test(label)?9500:label.startsWith('Registro SERNATUR')?3500:1800),date:new Date().toISOString().slice(0,10)};sourceCache.set(url,{at:Date.now(),value});return value;
  }catch(e){console.warn('Fuente no disponible',label,e.name);return null;}
 }
 function hotelQuery(q){return /\b(hotel(?:es|s)?|hostal(?:es)?|alojamiento(?:s)?|hospedaje(?:s)?|accommodation|lodging|where to stay|pousada|hospedagem|hebergement|logement|cabana(?:s)?)\b/.test(normalizeText(q));}
@@ -501,9 +502,10 @@ function itineraryCatalog() {
 async function travelCandidates(trip, requested) {
  const catalogs=itineraryCatalog();
  let candidates=scopedPlaces(trip.destination,catalogs);
- const officialHost=/^(?:www\.)?(?:sernatur\.cl|chileestuyo\.cl|conaf\.cl|pasesparques\.cl|puconchile\.travel|destinotemuco\.cl|visitvillarrica\.cl)$/i;
+ const officialHost=/^(?:www\.)?(?:sernatur\.cl|serviciosturisticos\.sernatur\.cl|chileestuyo\.cl|conaf\.cl|pasesparques\.cl|puconchile\.travel|destinotemuco\.cl|visitvillarrica\.cl|registromuseoschile\.cl|chilepatrimonios\.gob\.cl|municunco\.cl)$/i;
  if(candidates.filter(place=>place.category!=='comida').length<trip.days*2){
-  const records=await lv09Retrieve(trip.destination);
+  const [records,museums]=await Promise.all([lv09Retrieve(trip.destination),discoverMuseums(trip.destination,scopedPlaces)]);
+  candidates.push(...museums.filter(place=>!candidates.some(current=>current.source===place.source)));
   const sourced=records.flatMap((record,index)=>{
    let url;
    try{url=new URL(record.source_url);}catch{return [];}
@@ -514,12 +516,12 @@ async function travelCandidates(trip, requested) {
   candidates.push(...scopedPlaces(trip.destination,sourced));
  }
  try{
-  const rows=await db('lorvia_businesses',{select:'id,name,commune,accessibility,accessibility_notes',category:'eq.food',
+  const rows=await db('lorvia_businesses',{select:'id,name,category,commune,accessibility,accessibility_notes,tariffs,tariffs_valid_until,hours',category:'in.(food,lodging)',
    status:'eq.approved',trial_until:'gt.'+new Date().toISOString(),limit:'500'});
-  const partners=(rows||[]).map(row=>({id:'conecta-'+row.id,title:row.name,commune:row.commune,category:'comida',
-   partner:true,source:'https://viaja-con-lorvia.onrender.com/conecta',features:Object.keys(row.accessibility||{}).filter(key=>row.accessibility[key]==='yes'),
+  const partners=(rows||[]).map(row=>({id:'conecta-'+row.id,title:row.name,commune:row.commune,category:row.category==='lodging'?'alojamiento':'comida',
+   partner:true,source:'https://viaja-con-lorvia.onrender.com/conecta',declaredHours:row.hours,features:Object.keys(row.accessibility||{}).filter(key=>row.accessibility[key]==='yes'),
    negative:Object.keys(row.accessibility||{}).filter(key=>row.accessibility[key]==='no'),
-   access:row.accessibility_notes?'Declarado por el prestador: '+row.accessibility_notes:'',tip:'Ficha de Lorvia Conecta. Confirma ubicación, horario y carta directamente.'}));
+   access:row.accessibility_notes?'Declarado por el prestador: '+row.accessibility_notes:'',publishedOffers:currentTariffs(row).map(rate=>({label:rate.name,amount:rate.price,unit:rate.unit,conditions:rate.conditions,validUntil:row.tariffs_valid_until})),tip:'Ficha de Lorvia Conecta. Confirma ubicación, horario y carta directamente.'}));
   candidates.unshift(...scopedPlaces(trip.destination,partners));
  }catch(error){console.warn('Lorvia Conecta: opciones gastronómicas no disponibles',error.name);}
  const knownSectors=new Map([
@@ -534,7 +536,9 @@ async function travelCandidates(trip, requested) {
    const accessState=requested.length&&requested.some(key=>place.negative?.includes(key))?'unavailable':
     requested.length&&requested.every(key=>features.includes(key))&&!place.partner?'confirmed':
     features.length||place.access?'partial':'unknown';
-   return {...place,sector:place.sector||knownSectors.get(tripNorm(place.title)),accessState};
+   const title=tripNorm(place.title);
+   const complex=/ojos (?:del caburgua|laguna azul)/.test(title)?'pucon-ojos-caburgua':null;
+   return {...place,sector:place.sector||knownSectors.get(title),accessState,complex};
   });
 }
 
@@ -770,7 +774,7 @@ const latest=messages.at(-1).content;
  const trip=tripRequest(latest,body.kind,body.trip);
  if(body.kind==='trip'&&!trip)return json(res,400,{error:'Destino, días, viajeros o presupuesto no válidos.'});
  const requestedAccess=trip ? lv06Needed(trip.access+' '+latest) : [];
- const places=trip ? await travelCandidates(trip,requestedAccess) : [];
+ const places=trip ? await investigate(await travelCandidates(trip,requestedAccess),(name,url)=>readOfficial('Ficha de viaje · '+name,url),trip) : [];
  const hideChatSources=!trip&&body.kind!=='trip'&&!chatRequestsSources(latest);
  const parkQuery=messages.filter(m=>m.role==='user').map(m=>m.content).join(' ');
  const parkActions=!trip&&(lv06PriceRx.test(latest)||lv06ParkRx.test(latest)||body.kind==='trip')?lv06ParkActions(lv06Matched(latest).length?latest:parkQuery):[];
@@ -778,7 +782,16 @@ const latest=messages.at(-1).content;
   let {answer,...metadata}=result;
   let itinerary, extras, actions=parkActions||[];
   if(trip){
-   itinerary=buildItinerary(trip,places,result.selection);
+   const timing={availableSlots,visitDate};
+   itinerary=buildItinerary(trip,places,result.selection,timing);
+   itinerary.finance=summarizeBudget(itinerary.days,trip);
+   if(itinerary.finance.status==='exceeded'){
+    const cheaper=buildItinerary(trip,places,result.selection,{...timing,cheaper:true});
+    cheaper.finance=summarizeBudget(cheaper.days,trip);
+    if(cheaper.finance.subtotal<itinerary.finance.subtotal&&cheaper.days.length>=itinerary.days.length)itinerary=cheaper;
+   }
+   if(itinerary.finance.status==='exceeded')itinerary.warnings.push('Los costos conocidos y la reserva superan el presupuesto. Revisa las alternativas y ajusta el plan antes de reservar.');
+   itinerary.warnings.push('Usa rutas y senderos habilitados, respeta a las comunidades y los espacios patrimoniales, y comprueba alertas y restricciones con el administrador.');
    delete metadata.selection;
    const labels={auto:'Vehículo propio o arrendado',publico:'Transporte público',mixto:'Transporte público y caminatas',pie:'A pie',bici:'Bicicleta'};
    if(labels[trip.mode]) itinerary.transport=labels[trip.mode]+'. '+itinerary.transport;
@@ -876,6 +889,7 @@ const payload=JSON.stringify({systemInstruction:{parts:[{text:modelInstruction}]
   if(upstream?.ok){
    const answer=provider==='gemini'?data?.candidates?.[0]?.content?.parts?.filter(p=>!p.thought&&typeof p.text==='string').map(p=>p.text).join('\n'):data?.choices?.[0]?.message?.content;
    if(typeof answer==='string'&&answer.trim()){if(trip){const selection=readSelection(answer,trip,places);if(!selection)continue;return deliver({selection,model:current,source:provider});}if(marketMention(answer)&&temucoMention(answer+' '+contextQuery)){console.warn('Recomendación excluida: se prueba otro modelo');continue;}console.log('IA OK',provider,current);return deliver({answer:sourcesLast(cleanAnswer(answer)),model:current,source:provider});}
+   if(trip)return deliver({source:'local',model:null});
    // No cambiar de proveedor para eludir una respuesta bloqueada o sin texto.
    return json(res,502,{error:'La IA no devolvió texto utilizable. Reformula tu consulta o vuelve a intentar.'});
   }
