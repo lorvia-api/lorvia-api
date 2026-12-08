@@ -53,6 +53,11 @@ function renderItinerary(container, plan, extras) {
   budget.append(iconText('◇','Presupuesto'),
     responseNode('p', plan.budget == null ? 'Presupuesto sin indicar' : money(plan.budget)+' en total para '+plan.people+' personas'),
     responseNode('p', plan.daily == null ? '' : 'Tope orientativo: '+money(plan.daily)+' por día para el grupo · '+money(plan.perPerson)+' por persona al día. Tarifas por confirmar.'));
+  if (plan.allocation?.length) {
+    const items=responseNode('ul');
+    for(const item of plan.allocation) items.append(responseNode('li',item.label+' · '+money(item.amount)));
+    budget.append(responseNode('p','Distribución orientativa del fondo. No representa tarifas ni reservas.'+(plan.nights?' Alojamiento: '+plan.nights+' noches estimadas.':'')),items);
+  }
   const mobility = responseNode('div','','lv-trip-budget');
   mobility.append(iconText('↗','Transporte'),responseNode('p',cleanAnswer(plan.transport)));
   summary.append(budget,mobility);
@@ -61,6 +66,8 @@ function renderItinerary(container, plan, extras) {
   warning.append(iconText('!','Antes de viajar'));
   const checks = responseNode('ul');
   for (const item of plan.warnings) checks.append(responseNode('li',cleanAnswer(item)));
+  if(plan.status==='partial') warning.append(responseNode('p','Propuesta parcial'));
+  if(plan.status==='insufficient') warning.append(responseNode('p','No hay visitas verificables suficientes para programar este destino.'));
   warning.append(checks);
   page.append(warning);
   const days = responseNode('div','','lv-trip-days');
@@ -91,9 +98,16 @@ function renderItinerary(container, plan, extras) {
       }
       card.append(item);
     }
+    if(day.missing) card.append(responseNode('p',day.missing,'lv-trip-access'));
     days.append(card);
   }
   page.append(days);
+  if(plan.alternatives?.length){
+    const options=responseNode('section','','lv-trip-references');
+    options.append(responseNode('h4','Alternativas concretas'));
+    for(const item of plan.alternatives)renderResponse(options, item.title+' · '+item.commune+'\n'+item.note+'\nAccesibilidad: '+item.access+'\n'+item.source);
+    page.append(options);
+  }
   if (extras) {
     const details = responseNode('section','','lv-trip-references');
     renderResponse(details, extras);

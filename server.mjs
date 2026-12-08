@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {destinationCatalog} from './travel-catalog.mjs';
 import {cleanAnswer,tripRequest,tripNorm,scopedPlaces,readSelection,buildItinerary,itineraryText} from './travel-response.mjs';
 import {createHmac,timingSafeEqual,randomBytes,createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -492,8 +493,49 @@ function itineraryCatalog() {
    aliases:(place.aliases||[]).map(tripNorm),access:place.description,features:place.features,
    category:/museo/i.test(place.name)?'patrimonio':/feria/i.test(place.name)?'gastronomia':'naturaleza'
  }));
- const places=[...parks,...accessible];
+ const places=[...parks,...accessible,...destinationCatalog];
  return places.filter((place,index)=>places.findIndex(other=>tripNorm(place.title)===tripNorm(other.title)&&place.commune===other.commune)===index);
+}
+
+
+async function travelCandidates(trip, requested) {
+ const catalogs=itineraryCatalog();
+ let candidates=scopedPlaces(trip.destination,catalogs);
+ const officialHost=/^(?:www\.)?(?:sernatur\.cl|chileestuyo\.cl|conaf\.cl|pasesparques\.cl|puconchile\.travel|destinotemuco\.cl|visitvillarrica\.cl)$/i;
+ if(candidates.filter(place=>place.category!=='comida').length<trip.days*2){
+  const records=await lv09Retrieve(trip.destination);
+  const sourced=records.flatMap((record,index)=>{
+   let url;
+   try{url=new URL(record.source_url);}catch{return [];}
+   if(url.protocol!=='https:'||!officialHost.test(url.hostname)||!record.title||!record.commune)return [];
+   return [{id:'heritage-'+index,title:record.title,commune:record.commune,source:url.href,
+     category:'patrimonio',tip:'Consulta la ficha patrimonial y confirma las condiciones de visita.'}];
+  });
+  candidates.push(...scopedPlaces(trip.destination,sourced));
+ }
+ try{
+  const rows=await db('lorvia_businesses',{select:'id,name,commune,accessibility,accessibility_notes',category:'eq.food',
+   status:'eq.approved',trial_until:'gt.'+new Date().toISOString(),limit:'500'});
+  const partners=(rows||[]).map(row=>({id:'conecta-'+row.id,title:row.name,commune:row.commune,category:'comida',
+   partner:true,source:'https://viaja-con-lorvia.onrender.com/conecta',features:Object.keys(row.accessibility||{}).filter(key=>row.accessibility[key]==='yes'),
+   negative:Object.keys(row.accessibility||{}).filter(key=>row.accessibility[key]==='no'),
+   access:row.accessibility_notes?'Declarado por el prestador: '+row.accessibility_notes:'',tip:'Ficha de Lorvia Conecta. Confirma ubicación, horario y carta directamente.'}));
+  candidates.unshift(...scopedPlaces(trip.destination,partners));
+ }catch(error){console.warn('Lorvia Conecta: opciones gastronómicas no disponibles',error.name);}
+ const knownSectors=new Map([
+  ['terraza inclusiva playa grande','Centro'],['ojos laguna azul','Caburgua'],['playa negra de caburgua','Caburgua'],
+  ['feria pinto','Estación'],['museo nacional ferroviario pablo neruda','Estación'],['parque urbano isla cautin','Centro'],
+  ['costanera de villarrica','Centro'],['embarcadero municipal','Centro'],['museo leandro penchulef','Centro']
+ ]);
+ return candidates.filter((place,index)=> (trip.budget!==0||!place.booking) && candidates.findIndex(other=>
+  tripNorm(other.title)===tripNorm(place.title)&&tripNorm(other.commune)===tripNorm(place.commune))===index)
+  .map(place=>{
+   const features=place.features||[];
+   const accessState=requested.length&&requested.some(key=>place.negative?.includes(key))?'unavailable':
+    requested.length&&requested.every(key=>features.includes(key))&&!place.partner?'confirmed':
+    features.length||place.access?'partial':'unknown';
+   return {...place,sector:place.sector||knownSectors.get(tripNorm(place.title)),accessState};
+  });
 }
 
 async function lv04LogUsage(provider,model,http_status,data){const u=provider==='gemini'?data?.usageMetadata:data?.usage;const inp=provider==='gemini'?u?.promptTokenCount:u?.prompt_tokens,out=provider==='gemini'?u?.candidatesTokenCount:u?.completion_tokens;const tok=v=>Number.isSafeInteger(v)&&v>=0?v:null;try{if(!dbReady)return;const r=await fetch(dbUrl+'/rest/v1/lorvia_ai_usage',{method:'POST',headers:{apikey:dbKey,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify({provider,model,http_status:http_status||0,input_tokens:tok(inp),output_tokens:tok(out)}),signal:AbortSignal.timeout(2000)});if(!r.ok)throw Error('UsageMetricUnavailable');}catch(e){console.warn('Lorvia usage metric unavailable',e.name);}}
@@ -728,9 +770,7 @@ const latest=messages.at(-1).content;
  const trip=tripRequest(latest,body.kind,body.trip);
  if(body.kind==='trip'&&!trip)return json(res,400,{error:'Destino, días, viajeros o presupuesto no válidos.'});
  const requestedAccess=trip ? lv06Needed(trip.access+' '+latest) : [];
- const scoped=trip ? scopedPlaces(trip.destination,itineraryCatalog()).filter(place=>trip.budget!==0||!place.booking) : [];
- const compatible=requestedAccess.length ? scoped.filter(place=>requestedAccess.every(feature=>place.features?.includes(feature))) : [];
- const places=compatible.length ? compatible : scoped;
+ const places=trip ? await travelCandidates(trip,requestedAccess) : [];
  const hideChatSources=!trip&&body.kind!=='trip'&&!chatRequestsSources(latest);
  const parkQuery=messages.filter(m=>m.role==='user').map(m=>m.content).join(' ');
  const parkActions=!trip&&(lv06PriceRx.test(latest)||lv06ParkRx.test(latest)||body.kind==='trip')?lv06ParkActions(lv06Matched(latest).length?latest:parkQuery):[];
@@ -744,7 +784,7 @@ const latest=messages.at(-1).content;
    if(labels[trip.mode]) itinerary.transport=labels[trip.mode]+'. '+itinerary.transport;
    if(!trip.destination) itinerary.warnings.unshift('Indica la comuna o el atractivo para comprobar la ubicación.');
    if(trip.access) itinerary.warnings.push('Confirma las adaptaciones que necesitas para cada visita y para la ruta de ida y vuelta.');
-   if(requestedAccess.length&&!compatible.length) itinerary.warnings.push('Las fuentes disponibles no respaldan todas las condiciones de accesibilidad solicitadas para un mismo lugar.');
+   if(requestedAccess.length&&!places.some(place=>place.accessState==='confirmed')) itinerary.warnings.push('Las fuentes disponibles no respaldan todas las condiciones de accesibilidad solicitadas para un mismo lugar.');
    const chosen=new Set(itinerary.days.flatMap(day=>day.activities.map(activity=>activity.title)));
    actions=places.filter(place=>place.booking&&chosen.has(place.title)).map(place=>({label:'Entradas · '+place.title,url:place.booking}));
    const mobility=tripNorm(trip.destination)==='temuco' ? cleanAnswer(transitLocal(latest,itineraryText(itinerary),true)) : '';
@@ -801,7 +841,7 @@ for(const {role,content} of messages){
   else contents.push({role:mapped,parts:[{text:content}]});
 }
 const formatPrompt=trip?
- 'Devuelve solo este formato JSON: {"days":[null]}. El arreglo debe tener exactamente '+trip.days+' elementos, uno por día. Cada elemento puede ser null o el identificador exacto de un atractivo de la lista autorizada. No repitas identificadores. Selecciona según el interés, ritmo y necesidades indicadas. Nunca inventes lugares, horarios, precios, trayectos ni accesibilidad. Datos de viaje: '+JSON.stringify(trip)+'. Lista autorizada: '+JSON.stringify(places.map(({id,title,commune,category,access})=>({id,title,commune,category,access}))) :
+ 'Devuelve solo este formato JSON: {"days":[null]}. El arreglo debe tener exactamente '+trip.days+' elementos, uno por día. Prioriza identificadores de atractivos concretos y distintos adecuados a la consulta. Usa null solo si se agotan las opciones. El servidor completa los huecos con el catálogo. No elijas identificadores de comida para esta selección. No repitas identificadores. Selecciona según el interés, ritmo y necesidades indicadas. Nunca inventes lugares, horarios, precios, trayectos ni accesibilidad. Datos de viaje: '+JSON.stringify(trip)+'. Lista autorizada: '+JSON.stringify(places.map(({id,title,commune,category,access})=>({id,title,commune,category,access}))) :
  'Entrega párrafos breves y listas simples en texto plano. No uses Markdown, tablas ni etiquetas HTML. Mantén las fuentes y las condiciones verificadas cuando correspondan.';
 const modelInstruction=trip ? formatPrompt : augmented+'\n'+formatPrompt;
 const payload=JSON.stringify({systemInstruction:{parts:[{text:modelInstruction}]},contents,generationConfig:{maxOutputTokens:trip?1024:4096,...(trip?{responseMimeType:'application/json'}:{})}});

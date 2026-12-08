@@ -4,7 +4,7 @@ import {cleanAnswer,tripRequest,scopedPlaces,readSelection,buildItinerary,itiner
 
 const catalog = [
   {id:'pucon',title:'Parque Nacional Huerquehue',commune:'Pucón',category:'naturaleza',source:'https://example.test/pucon'},
-  {id:'temuco',title:'Feria Pinto',commune:'Temuco',category:'gastronomia',access:'Baño informado por la fuente municipal.'},
+  {id:'temuco',title:'Feria Pinto',commune:'Temuco',category:'gastronomia',accessState:'partial',access:'Baño informado por la fuente municipal.'},
   {id:'villarrica',title:'Costanera de Villarrica',commune:'Villarrica',category:'naturaleza'}
 ];
 const form = (destination, budget = 50000) => ({destination,days:2,people:3,budget,access:'Entrada sin escalones'});
@@ -32,16 +32,18 @@ test('handles multiple budgets and keeps sourced accessibility separate from unk
   const temuco=tripRequest('', 'trip',form('Temuco',0));
   const plan=buildItinerary(temuco,scopedPlaces(temuco.destination,catalog));
   assert.equal(plan.daily,0);
-  assert.match(plan.days[0].activities[0].access,/Referencia publicada/);
-  assert.match(plan.days[0].activities[1].note,/llevar comida/);
+  assert.match(plan.days[0].activities[0].access,/Parcial/);
+  assert.equal(plan.days[0].activities.length,1);
+  assert.equal(plan.status,'partial');
   const pucon=tripRequest('', 'trip',form('Pucón',50001));
   const other=buildItinerary(pucon,scopedPlaces(pucon.destination,catalog));
   assert.equal(other.daily,25000);
   assert.equal(other.perPerson,8333);
-  assert.match(other.days[0].activities[0].access,/por verificar/);
+  assert.match(other.days[0].activities[0].access,/Sin información suficiente/);
   assert.doesNotMatch(itineraryText(other),/Temuco|Feria Pinto/);
   const unknown=tripRequest('', 'trip',form('Puerto Saavedra',350000));
-  assert.match(buildItinerary(unknown,[]).warnings[0],/Faltan atractivos/);
+  assert.equal(buildItinerary(unknown,[]).status,'insufficient');
+  assert.equal(buildItinerary(unknown,[]).days.length,0);
   assert.equal(tripRequest('', 'trip',form('Pucón',-1)),null);
 });
 test('assistant itinerary intent uses the same data contract without affecting ordinary chat',()=>{

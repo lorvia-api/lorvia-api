@@ -62,7 +62,7 @@ export function scopedPlaces(destination, catalog) {
 export function readSelection(raw, input, places) {
   try {
     const parsed = JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi,''));
-    const available = new Set(places.map(place => place.id));
+    const available = new Set(places.filter(place=>place.category!=='comida').map(place => place.id));
     const used = new Set();
     if (!Array.isArray(parsed.days) || parsed.days.length !== input.days) return null;
     for (const id of parsed.days) {
@@ -75,31 +75,72 @@ export function readSelection(raw, input, places) {
 }
 
 export function buildItinerary(input, places, selection) {
-  const remaining = [...places].sort((a,b) =>
-    Number(b.category === tripNorm(input.interest)) - Number(a.category === tripNorm(input.interest)));
-  const byId = new Map(remaining.map(place => [place.id, place]));
-  const ids = selection || remaining.slice(0,input.days).map(place => place.id);
-  const warnings = [
-    'Franjas sugeridas. Confirma horarios, disponibilidad y duración del trayecto antes de salir.',
-    'Consulta cierres y alertas, y respeta la señalización y los protocolos locales.'
-  ];
-  if(input.budget===0) warnings.push('Presupuesto de $0: confirma opciones gratuitas antes de salir.');
-  if (!places.length) warnings.unshift('Faltan atractivos con ubicación respaldada para este destino. Las actividades se muestran como ideas por confirmar.');
-  const days = Array.from({length:input.days}, (_, index) => {
-    const place = byId.get(ids[index]);
-    return {number:index+1, activities:[
-      {slot:'Mañana',category:place?.category || 'actividad',title:place?.title || 'Elegir una actividad local',
-        commune:place?.commune || '',source:place?.source || '',
-        note:place ? (place.tip || 'Consulta al administrador los horarios, cupos y condiciones de visita.') : 'Confirma una opción en la comuna y sus condiciones antes de reservar.',
-        access:place?.access ? 'Referencia publicada: '+place.access+' Confirma las condiciones para la fecha de viaje.' : (input.access ? 'Accesibilidad por verificar con el recinto y en el trayecto.' : '')},
-      {slot:'Almuerzo',category:'gastronomia',title:'Pausa para almorzar',note:input.budget===0?'Considera llevar comida y confirma dónde se permite consumirla.':'Revisa carta, precios y disponibilidad antes de elegir.'},
-      {slot:'Tarde',category:'actividad',title:tripNorm(input.pace)==='relajado'?'Descanso cerca de la actividad principal':'Tiempo libre cerca de la actividad principal',note:tripNorm(input.pace)==='activo'?'Si queda tiempo, confirma una opción próxima y conserva margen para el regreso.':'Reserva margen para el regreso y para cambios de ruta.'}
-    ]};
+  const rank = {confirmed:3,partial:2,unknown:1,unavailable:0};
+  const labels = {confirmed:'Confirmada para lo solicitado',partial:'Parcial',unavailable:'No accesible para lo solicitado',unknown:'Sin información suficiente'};
+  const priorities = new Map((selection || []).filter(Boolean).map((id,index)=>[id,index]));
+  const accessOf = place => place.accessState || 'unknown';
+  const score = place =>
+    (input.access ? rank[accessOf(place)]*20 : 0) +
+    (place.partner ? 15 : 0) + (place.category===tripNorm(input.interest) ? 6 : 0) +
+    (priorities.has(place.id) ? 3 : 0) + (place.sector==='Centro' ? 4 : 0) -
+    (input.mode==='pie' && place.sector!=='Centro' ? 10 : 0);
+  const ranked = [...places].sort((a,b)=>score(b)-score(a) || (priorities.get(a.id)??99)-(priorities.get(b.id)??99));
+  const eligible = ranked.filter(place=>!input.access || accessOf(place)!=='unavailable');
+  const sights = eligible.filter(place=>place.category!=='comida');
+  const meals = input.budget===0 ? [] : eligible.filter(place=>place.category==='comida');
+  const activity = (place,slot) => ({
+    slot,title:place.title,category:place.category==='comida'?'gastronomia':place.category,
+    commune:place.commune,source:place.source,note:place.tip || 'Verifica horario, disponibilidad y condiciones directamente.',
+    access:labels[accessOf(place)]+(place.access?' · '+place.access:'')+(accessOf(place)==='unknown'?' · Verifica el acceso antes de visitar.':'')
   });
-  const daily = input.budget == null ? null : Math.floor(input.budget/input.days);
-  return {destination:input.destination,people:input.people,budget:input.budget,daily,perPerson:daily == null ? null : Math.floor(daily/input.people),
-    transport:'Comprueba rutas y tiempos con el punto de partida y la fecha de viaje. Se propone como máximo un atractivo identificado por día.',
-    warnings,days};
+  const days = [];
+  const warnings = [
+    'Las horas de las tarjetas son sugeridas. Verifica horarios de apertura, tarifas y tiempo de trayecto antes de salir.'
+  ];
+  const groups = place => place.sector && place.commune+' '+place.sector;
+  const available = [...sights];
+  const availableMeals = [...meals];
+  // A distinct main visit per day takes priority over filling a second slot.
+  const mainVisits = available.splice(0,input.days);
+  for(let index=0;index<mainVisits.length;index++){
+    const main=mainVisits[index], group=groups(main);
+    const day={number:index+1,activities:[activity(main,'10:00 · Visita sugerida')]};
+    const mealIndex=availableMeals.findIndex(place=>groups(place)===group || (place.partner && place.commune===main.commune && group===main.commune+' Centro'));
+    if(mealIndex>=0)day.activities.push(activity(availableMeals.splice(mealIndex,1)[0],'13:00 · Almuerzo sugerido'));
+    let hasAfternoon=false;
+    if(group&&tripNorm(input.pace)!=='relajado'){
+      const extraIndex=available.findIndex(place=>groups(place)===group);
+      if(extraIndex>=0){day.activities.push(activity(available.splice(extraIndex,1)[0],'15:30 · Visita sugerida'));hasAfternoon=true;}
+    }
+    const missing=[];
+    if(input.budget!==0&&mealIndex<0)missing.push('local gastronómico con ubicación documentada en el sector de esta visita');
+    if(!hasAfternoon&&tripNorm(input.pace)!=='relajado')missing.push('tiempo de conexión o una segunda visita del mismo sector');
+    if(missing.length)day.missing='Pendiente de confirmar: '+missing.join(' y ')+'.';
+    days.push(day);
+  }
+  const partial=days.length<input.days||days.some(day=>day.missing);
+  if(days.length<input.days)warnings.push('Hay visitas respaldadas para '+days.length+' de '+input.days+' días. Faltan atractivos verificables para completar el resto.');
+  if(input.budget===0)warnings.push('Con un presupuesto de $0, comprueba gratuidad, transporte y dónde se permite consumir alimentos propios.');
+  if(input.access&&ranked.some(place=>accessOf(place)==='unavailable'))warnings.push('Las opciones con barreras documentadas para tu solicitud se muestran solo como referencia.');
+  const alternatives=[...available,...availableMeals,...ranked.filter(place=>input.access&&accessOf(place)==='unavailable')].slice(0,5)
+    .map(place=>activity(place,'Alternativa · horario por definir'));
+  const daily=input.budget==null?null:Math.floor(input.budget/input.days);
+  const weights=input.days>1?[30,20,15,35]:[50,30,20,0];
+  const allocation=[];
+  if(input.budget!=null){
+    let allocated=0;
+    const names=['Alimentación','Transporte','Entradas','Alojamiento'];
+    for(const [i,weight] of weights.entries()){
+      if(!weight)continue;
+      const amount=weights.slice(i+1).some(Boolean)?Math.floor(input.budget*weight/100):input.budget-allocated;
+      allocation.push({label:names[i],amount});
+      allocated+=amount;
+    }
+  }
+  return {destination:input.destination,people:input.people,budget:input.budget,daily,perPerson:daily==null?null:Math.floor(daily/input.people),
+    transport:'Verifica el trayecto, el medio elegido y el tiempo entre paradas. Las actividades se agrupan por sector cuando hay ubicación documentada.',
+    warnings,days,alternatives,allocation,status:days.length===0?'insufficient':partial?'partial':'complete',
+    nights:Math.max(0,input.days-1)};
 }
 
 export function itineraryText(plan) {
@@ -107,11 +148,13 @@ export function itineraryText(plan) {
   return [
     plan.destination || 'Itinerario preliminar',
     ...(plan.budget == null ? ['Presupuesto sin indicar.'] : ['Presupuesto total del grupo: '+clp(plan.budget),'Tope orientativo por día: '+clp(plan.daily)]),
+    ...(plan.allocation||[]).map(item=>item.label+' · reserva orientativa '+clp(item.amount)),
     'Transporte: '+plan.transport,
     ...plan.warnings,
-    ...plan.days.flatMap(day => ['','Día '+day.number,...day.activities.flatMap(activity => [
+    ...plan.days.flatMap(day => ['','Día '+day.number,day.missing||'',...day.activities.flatMap(activity => [
       activity.slot+': '+activity.title+(activity.commune?' · '+activity.commune:''),
       activity.note,activity.access,activity.source
-    ].filter(Boolean))])
+    ].filter(Boolean))]),
+    ...(plan.alternatives||[]).map(item=>'Alternativa: '+item.title+' · '+item.commune+' · '+item.access+' · '+item.source)
   ].join('\n');
 }
