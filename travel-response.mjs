@@ -32,7 +32,7 @@ export function cleanAnswer(value) {
 export const tripNorm = value => String(value ?? '').normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
 
-export function tripRequest(latest, kind, form) {
+export function tripRequest(latest, kind, form, recent=[]) {
   if (kind === 'trip') {
     const old = latest.match(/(?:itinerario[^\n]{0,120}? de )(\d+) días en (.+?), Chile, para (\d+) personas, presupuesto total (\d+) CLP, interés ([^,]+), ritmo ([^,]+), preferencias: ([^\n]*?)(?=\. Fecha|\. Distingue|$)/i);
     if (!form && old) form = {days:+old[1],destination:old[2],people:+old[3],budget:+old[4],interest:old[5],pace:old[6],access:old[7]};
@@ -41,15 +41,53 @@ export function tripRequest(latest, kind, form) {
     const field = key => typeof form[key] === 'string' ? form[key].trim().slice(0,180) : '';
     return {destination:field('destination'),days:form.days,people:form.people,budget:form.budget,interest:field('interest'),pace:field('pace'),access:field('access'),mode:field('mode'),origin:field('origin'),startDate:field('startDate'),essentialAccess:form.essentialAccess===true};
   }
-  const query = tripNorm(latest);
-  if (!/\b(itinerario|itinerary|roteiro|itineraire|plan de viaje|travel plan)\b/.test(query) ||
-      !/\b(arma|crea|dame|disena|genera|prepara|planifica|haz|sugiere|quiero|necesito|recomienda|propone|make|build|create|give|suggest|prepare|monte|crie|faca|propose|fais)\b|^(?:un |an |um )?(?:itinerario|itinerary|roteiro|itineraire)\b/.test(query)) return null;
-  const destination = latest.match(/\b(?:en|para|por|in|for|em|a|à)\s+([^,?.!\n]+?)(?=\s+(?:de \d|por \d|for \d|con |with |com |avec |sin |presupuesto|budget|para \d)|[,?.!\n]|$)/i)?.[1];
-  const days = Number(query.match(/\b(\d+)\s*(?:dias?|days?|jours?)\b/)?.[1] || 1);
-  const people = Number(query.match(/\b(\d+)\s*(?:personas?|viajeros?|people|pessoas?|personnes?)\b/)?.[1] || 1);
-  const money = latest.match(/(?:\$\s*([\d.,]+)|([\d.,]+)\s*(?:CLP|pesos)\b)/i);
-  const budget = money ? Number((money[1] || money[2]).replace(/[.,]/g,'')) : null;
-  return {destination:destination?.trim().slice(0,160) || '',days:Math.min(21,days)||1,people:Math.min(40,people)||1,budget:budget <= 1e9 ? budget : null,interest:query.match(/\b(gastronomia|patrimonio|naturaleza|aventura|descanso|familia)\b/)?.[0] || '',pace:'',access:/accesib|silla de ruedas|movilidad reducida|wheelchair|discapacidad/.test(query) ? 'Preferencias de accesibilidad indicadas en la consulta' : '',mode:'',origin:''};
+  return conversationalTrip(latest,recent);
+}
+
+export function conversationalTrip(latest,recent=[]) {
+  const numberWords={un:1,una:1,uno:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10,once:11,doce:12,trece:13,catorce:14,quince:15,veinte:20};
+  const hundreds={cien:100,ciento:100,doscientos:200,trescientos:300,cuatrocientos:400,quinientos:500,seiscientos:600,setecientos:700,ochocientos:800,novecientos:900};
+  const tens={veinte:20,treinta:30,cuarenta:40,cincuenta:50,sesenta:60,setenta:70,ochenta:80,noventa:90};
+  function spokenNumber(value){
+    const groups=value.trim().split(/\s+/);
+    let total=0,group=0,found=false;
+    for(const word of groups){
+      if(word==='y')continue;
+      if(word==='mil'){total+=(group||1)*1000;group=0;found=true;continue;}
+      const n=numberWords[word]??hundreds[word]??tens[word]??(/^\d+$/.test(word)?Number(word):NaN);
+      if(!Number.isFinite(n))return null;
+      group+=n;found=true;
+    }
+    return found?total+group:null;
+  }
+  const intent=q=>/\b(?:itinerario|itinerary|roteiro|itineraire|plan de viaje|travel plan|organiza(?:me)? (?:un |mi )?viaje|planifica(?:me)? (?:un |mi )?viaje|viaje de \S+ dias|viaj(?:e|ar) a)\b/.test(q);
+  const command=q=>/\b(?:quiero|haz(?:me)?|arma(?:me)?|dame|necesito|organiza(?:me)?|planifica(?:me)?|sugiere|crea|prepara|disena|make|build|create|give|prepare|propose)\b/.test(q)||/^(?:un |an |um )?(?:itinerario|itinerary|roteiro|itineraire)\b/.test(q);
+  const revise=q=>/\b(?:cambia|ajusta|reduce|aumenta|agrega|anade|quita|modifica|actualiza|recalcula|somos|en vez de)\b/.test(q)&&
+    /\b(?:dias?|personas?|viajeros?|presupuesto|pesos|clp|silla de ruedas|auto|transporte|itinerario|destino)\b/.test(q);
+  const turns=[...recent,latest].slice(-10).map(text=>String(text).normalize('NFC'));
+  let trip=null;
+  for(const text of turns){
+    const q=tripNorm(text);
+    const plan=intent(q)&&command(q);
+    if(!plan&&!(trip&&(revise(q)||(!trip.destination&&/^[\p{L}][\p{L} -]{1,55}[.!?]?$/u.test(text)))))continue;
+    const amount=text.match(/(?:\$\s*(\d+(?:[.,\s]\d{3})*)|(\d+(?:[.,\s]\d{3})*)\s*(?:CLP|pesos)\b)/i);
+    const spoken=q.match(/\b((?:(?:\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|doscientos|trescientos|cuatrocientos|quinientos|seiscientos|setecientos|ochocientos|novecientos|mil|y)\s+){1,6})pesos\b/);
+    const budget=amount?Number((amount[1]||amount[2]).replace(/[.,\s]/g,'')):spoken?spokenNumber(spoken[1]):null;
+    const days=spokenNumber(q.match(/\b(\d+|un|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte)\s+(?:dias?|days?|jours?)\b/)?.[1]||'');
+    const people=spokenNumber(q.match(/\b(\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s+(?:personas?|viajeros?|people|pessoas?|personnes?)\b/)?.[1]||'');
+    let destination=text.match(/\b(?:en|hacia|a|in|em)\s+([\p{L}][\p{L} -]*?)(?=\s+(?:con|sin|de \d|por|para|durante|y (?:tengo|quiero|necesito)|with|for)\b|[,?.!\n$]|\s+\d|$)/iu)?.[1];
+    if(destination&&/^(?:vez|silla|auto|micro|transporte|pie|bicicleta|alojamiento|ese|esta)\b/.test(tripNorm(destination)))destination=null;
+    if(!destination&&trip&&!trip.destination&&!plan&&!revise(q))destination=text.replace(/[.!?]$/,'');
+    const accessMatch=q.match(/silla de ruedas|movilidad reducida|sin escalones|bano accesible|wheelchair|discapacidad|braille/);
+    const mode=/\b(?:sin auto|transporte publico|en micro|en bus)\b/.test(q)?'publico':/\b(?:en auto|vehiculo propio)\b/.test(q)?'auto':/\ba pie\b/.test(q)?'pie':/\bbicicleta\b/.test(q)?'bici':'';
+    trip={destination:destination?.trim().slice(0,160)||trip?.destination||'',days:days>=1&&days<=21?days:trip?.days||1,
+      people:people>=1&&people<=40?people:trip?.people||1,budget:budget!=null&&budget<=1e9?budget:trip?.budget??null,
+      interest:q.match(/\b(gastronomia|patrimonio|naturaleza|aventura|descanso|familia)\b/)?.[0]||trip?.interest||'',
+      pace:'',access:accessMatch?text.slice(0,180):trip?.access||'',mode:mode||trip?.mode||'',origin:'',
+      startDate:text.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0]||trip?.startDate||'',essentialAccess:/indispensable|solo (?:lugares|actividades) accesibles/.test(q)||trip?.essentialAccess===true};
+    if(text===latest)return trip;
+  }
+  return null;
 }
 
 export function scopedPlaces(destination, catalog) {
