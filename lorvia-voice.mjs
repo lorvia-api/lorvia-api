@@ -1,9 +1,9 @@
-export async function requestLorvia(messages, kind, trip, fetcher=fetch) {
+export async function requestLorvia(messages, kind, trip, fetcher=fetch,inputMode='text') {
   const fail=(message,code,detail,status)=>Object.assign(new Error(message),{code,detail,status});
   const retained=messages.length>12?[...messages.slice(0,2),...messages.slice(-10)]:messages;
   const compact=retained.map(({role,content})=>({role,content:String(content).normalize('NFC').slice(0,6500)}));
   const encoder=new TextEncoder();
-  const request=()=>JSON.stringify({messages:compact,kind,trip});
+  const request=()=>JSON.stringify({messages:compact,kind,trip,inputMode});
   while(compact.length>1&&encoder.encode(request()).length>42000)compact.splice(compact.length>3?2:0,1);
   let response;
   try{response=await fetcher('/api/ask',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:request()});}
@@ -21,6 +21,9 @@ export async function requestLorvia(messages, kind, trip, fetcher=fetch) {
   }
   if(!response.ok){
     const safe={422:'Lorvia no puede responder a esa consulta. Prueba con otra pregunta de viaje.',400:'Revisa tu consulta e inténtalo otra vez.',401:'Tu sesión necesita renovarse. Vuelve a iniciar sesión.',403:'Tu sesión necesita renovarse. Vuelve a iniciar sesión.',413:'La consulta es muy larga. Prueba con una pregunta más breve.',429:'Hay muchas consultas o alcanzaste el límite de uso. Inténtalo más tarde.'};
+    const known={internal_minute_limit:[429,'Enviaste varias consultas en poco tiempo. Espera un minuto y vuelve a intentar.'],internal_daily_limit:[429,'Alcanzaste el límite diario de tu cuenta. Vuelve a intentar tras el reinicio de la cuota.'],internal_concurrency:[503,'Lorvia está atendiendo otras consultas. Intenta nuevamente en unos segundos.'],duplicate_in_flight:[409,'Esa misma consulta ya se está procesando.']};
+    const mapped=Object.hasOwn(known,data?.code)?known[data.code]:null;
+    if(mapped?.[0]===response.status)throw fail(mapped[1],data.code,id,response.status);
     throw fail(safe[response.status]||'Lorvia no pudo completar la consulta. Inténtalo de nuevo en unos segundos.','http',id,response.status);
   }
   if(!data||typeof data.answer!=='string'||!data.answer.trim())throw fail('Lorvia recibió una respuesta incompleta. Inténtalo otra vez.','contract',id,response.status);
@@ -111,6 +114,7 @@ export function installLorviaVoice(){
     }catch{cancelSpeech();done?.(false);}
   }
   function submitVoice(text){
+    if(waiting)return;
     if(send.disabled){resume(700);return;}
     const draft=question.value;
     question.value=text.normalize('NFC').trim().slice(0,3000);
@@ -200,6 +204,7 @@ export function installLorviaVoice(){
       if(links.childNodes.length)node.append(links);
     }
   };
+  window.lorviaInputMode=()=>waiting?'voice':'text';
   window.lorviaVoiceError=()=>{
     const wasVoice=waiting;waiting=false;
     if(wasVoice&&active)show('paused','La consulta no se completó. Presiona Continuar para volver a escuchar.');

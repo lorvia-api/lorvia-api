@@ -1,6 +1,9 @@
 import http from 'node:http';
 import {createHmac} from 'node:crypto';
 let handler;
+let rejectUserQuota=false, userCharges=0, groqStarted, releaseGroq;
+const waitGroq=new Promise(resolve=>{groqStarted=resolve;});
+const holdGroq=new Promise(resolve=>{releaseGroq=resolve;});
 const realFetch=globalThis.fetch;
 const secret='local-travel-fixture-secret-no-production';
 const email='fixture@example.test';
@@ -20,6 +23,7 @@ globalThis.fetch=async function(url,options){
  if(target.hostname==='127.0.0.1')return realFetch(url,options);
  if(target.hostname==='lorvia-fixture.supabase.co'){
    const key=target.pathname.split('/').at(-1);
+   if(key==='lorvia_security_take'&&JSON.parse(options.body).p_bucket.startsWith('ai:user:')){userCharges++;return Response.json(!rejectUserQuota);}
    const value=key==='lorvia_users'?[{email,full_name:'Prueba de interfaz',session_version:0}]:
      key==='lorvia_security_state'?[{emergency:false,invite_version:0}]:
      key==='lorvia_security_take'?true:[];
@@ -27,6 +31,7 @@ globalThis.fetch=async function(url,options){
  }
  if(target.hostname==='generativelanguage.googleapis.com'){
    const payload=JSON.parse(options.body);
+   if(payload.contents.at(-1)?.parts[0]?.text==='Prueba recuperación de voz')return Response.json({}, {status:503});
    const itinerary=payload.generationConfig.responseMimeType==='application/json';
    const message=itinerary?'{"days":["inventado",null]}':
      '# Respuesta<br>**Hola**\n| Momento | Idea |\n| --- | --- |\n| Tarde | Paseo |\n&lt;script&gt;globalThis.injected=true&lt;/script&gt;';
@@ -34,6 +39,10 @@ globalThis.fetch=async function(url,options){
  }
  if(target.hostname==='api.groq.com'){
    const payload=JSON.parse(options.body);
+   if(payload.messages.at(-1)?.content==='Prueba recuperación de voz'){
+    groqStarted();await holdGroq;
+    return Response.json({choices:[{message:{content:'Respuesta completa recuperada por Groq.'}}]});
+   }
    const instructions=payload.messages[0].content;
    const days=Number(instructions.match(/exactamente (\d+) elementos/)?.[1]);
    const catalog=JSON.parse(instructions.split('Lista autorizada: ')[1]);
@@ -95,3 +104,21 @@ assert.match(chat.answer,/Momento · Idea/);
 assert.doesNotMatch(chat.answer,/[|<>*]|injected/);
 const chatPlan=await ask('Haz un itinerario de 2 días en Pucón con $45.000',undefined,'chat');
 assert.equal(chatPlan.itinerary.destination,'Pucón');
+const voice={kind:'chat',inputMode:'voice',messages:[{role:'user',content:'Prueba recuperación de voz'}]};
+const before=userCharges;
+const first=request('/api/ask',voice);
+await waitGroq;
+const duplicate=await request('/api/ask',voice);
+assert.equal(duplicate.status,409);
+assert.equal(JSON.parse(duplicate.payload).code,'duplicate_in_flight');
+assert.equal(userCharges,before+1);
+releaseGroq();
+const recovered=await first;
+assert.equal(recovered.status,200);
+assert.equal(JSON.parse(recovered.payload).source,'groq');
+assert.equal(JSON.parse(recovered.payload).answer,'Respuesta completa recuperada por Groq.');
+assert.equal(JSON.parse(recovered.payload).saved,true);
+rejectUserQuota=true;
+const daily=await request('/api/ask',{...voice,messages:[{role:'user',content:'Otra consulta simulada'}]});
+assert.equal(daily.status,429);
+assert.equal(JSON.parse(daily.payload).code,'internal_daily_limit');

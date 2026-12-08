@@ -604,7 +604,8 @@ const script=lv04Client+`\nlet state=null,offset=0;const names={'emergency_on':'
 return lv04Page('Lorvia Security',body,script,'es',true);}
 async function secRoute(req,res,path,adult){if(!isAdmin(adult)){await secLog('admin_denied');return json(res,403,{error:'Acceso exclusivo de la fundadora.'});}if(path==='/seguridad'&&req.method==='GET')return page(res,secPage());if(path==='/api/security/state'&&req.method==='GET'){const state=await secState(),events=await db('lorvia_security_events',{select:'event,created_at',order:'created_at.desc',limit:'60'}),rows=await db('lorvia_security_counters',{bucket:'eq.ai:global',day:'eq.'+new Date().toISOString().slice(0,10),select:'n',limit:'1'});return json(res,200,{state,events:events||[],calls:rows?.[0]?.n||0});}if(path==='/api/security/action'&&req.method==='POST'){let b;try{b=await readJson(req,2000);}catch{return json(res,400,{error:'Solicitud inválida.'});}if(!b||typeof b!=='object')return json(res,400,{error:'Solicitud inválida.'});if(b.action==='emergency'&&typeof b.enabled==='boolean'){await db('lorvia_security_state',{id:'eq.1'},'PATCH',{emergency:b.enabled},'return=minimal');const event=b.enabled?'emergency_on':'emergency_off';await secLog(event);if(b.enabled)await secMail(event);return json(res,200,{ok:true});}if(b.action==='revoke_invites'){await db('rpc/lorvia_security_revoke_invites',{},'POST',{});await secLog('invites_revoked');return json(res,200,{ok:true});}if(b.action==='revoke_user'&&typeof b.id==='string'&&/^[0-9]{1,50}$/.test(b.id)&&b.id!==adult.sub){const rows=await db('lorvia_users',{id:'eq.'+b.id,select:'email',limit:'1'});if(!rows?.[0]||isAdmin(rows[0]))return json(res,403,{error:'Cuenta no disponible.'});await db('rpc/lorvia_security_revoke_user',{},'POST',{p_id:b.id});await secLog('sessions_revoked');return json(res,200,{ok:true});}return json(res,400,{error:'Acción no válida.'});}return json(res,404,{error:'Ruta no encontrada.'});}
 
-const server=http.createServer(async(req,res)=>{try{
+const pendingAsk=new Set();
+const server=http.createServer(async(req,res)=>{let askTrace;try{
 res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');if(process.env.RENDER==='true')res.setHeader('Strict-Transport-Security','max-age=31536000');
 if(req.method==='GET'&&new URL(req.url,'http://localhost').pathname==='/lorvia-logo.png'){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(brandIcon);}
 if(req.method==='GET'&&new URL(req.url,'http://localhost').pathname==='/favicon.ico'){res.writeHead(200,{'Content-Type':'image/x-icon','Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(favicon);}
@@ -763,12 +764,37 @@ if(entry&&['GET','DELETE'].includes(req.method)){
 if(req.method!=='POST'||path!=='/api/ask')return json(res,404,{error:'Ruta no encontrada.'});
 const askId=randomBytes(6).toString('hex');
 res.setHeader('X-Lorvia-Request-Id',askId);
+const askStarted=Date.now();
+let inputMode='unknown';
+askTrace=(event,fields={})=>console.info('Lorvia consulta',JSON.stringify({id:askId,event,inputMode,...fields}));
+res.once?.('finish',()=>askTrace('http_finished',{status:res.statusCode,ms:Date.now()-askStarted}));
+res.once?.('close',()=>{if(!res.writableFinished)askTrace('client_disconnected',{ms:Date.now()-askStarted});});
 if(!publicLanding&&!key&&!groqKey)return json(res,503,{error:'El servidor está en demostración. Configura GEMINI_API_KEY o GROQ_API_KEY en Render.'});
 if(!String(req.headers['content-type']).startsWith('application/json'))return json(res,415,{error:'Formato no permitido.'});
 if(req.headers['sec-fetch-site']==='cross-site')return json(res,403,{error:'Origen no permitido.'});
-const ip=adult.sub,now=Date.now();for(const [k,v] of limits)if(now-v.start>60000)limits.delete(k);const limit=limits.get(ip)||{start:now,count:0};if(limit.count>=10||active>=3)return json(res,429,{error:'Demasiadas solicitudes. Intenta más tarde.'});limit.count++;limits.set(ip,limit);
 let raw='';for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>48000){json(res,413,{error:'Consulta demasiado larga.'});return;}}
 let body;try{body=JSON.parse(raw)}catch{return json(res,400,{error:'JSON no válido.'})}const messages=body?.messages;if(!Array.isArray(messages)||messages.length<1||messages.length>12||!messages.every(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string'&&m.content.length<=15000)||messages.at(-1).role!=='user')return json(res,400,{error:'Mensajes no válidos.'});
+inputMode=['voice','text'].includes(body.inputMode)?body.inputMode:'unknown';
+const requestKey=adult.sub+':'+createHash('sha256').update(JSON.stringify([body.kind,messages,body.trip])).digest('hex');
+if(pendingAsk.has(requestKey)){
+ askTrace('duplicate_in_flight');
+ return json(res,409,{code:'duplicate_in_flight',error:'Esa misma consulta ya se está procesando.'});
+}
+const now=Date.now();
+for(const [id,record] of limits)if(now-record.start>=60000)limits.delete(id);
+const limit=limits.get(adult.sub)||{start:now,count:0};
+if(limit.count>=10){
+ const retry=Math.max(1,Math.ceil((limit.start+60000-now)/1000));
+ res.setHeader('Retry-After',String(retry));askTrace('internal_minute_limit',{retry});
+ return json(res,429,{code:'internal_minute_limit',error:'Enviaste varias consultas en poco tiempo. Espera un minuto y vuelve a intentar.'});
+}
+if(active>=3){
+ res.setHeader('Retry-After','5');askTrace('internal_concurrency',{active});
+ return json(res,503,{code:'internal_concurrency',error:'Lorvia está atendiendo otras consultas. Intenta nuevamente en unos segundos.'});
+}
+limit.count++;limits.set(adult.sub,limit);pendingAsk.add(requestKey);active++;
+askTrace('accepted',{kind:body.kind==='trip'?'trip':'chat'});
+try{
 const latest=messages.at(-1).content;
  const trip=tripRequest(latest,body.kind,body.trip,messages.slice(0,-1).filter(message=>message.role==='user').map(message=>message.content));
  if(body.kind==='trip'&&!trip)return json(res,400,{error:'Destino, días, viajeros o presupuesto no válidos.'});
@@ -826,16 +852,16 @@ const latest=messages.at(-1).content;
      messages:[...messages,{role:'assistant',content:answer,...(itinerary?{itinerary,extras}:{})}],
      answer,source:result.source,...(itinerary?{itinerary,extras}:{})
     }},'return=minimal');
-  }catch{saved=false;}
+  }catch(error){saved=false;askTrace('history_write_failed',{errorName:error.name});}
+  askTrace('answer_delivered',{provider:result.source,model:result.model||null,itinerary:!!itinerary,saved});
   return json(res,200,{...resultBody,saved});
  }
- if(!trip&&explicitMarket(latest)&&temucoMention(messages.map(m=>m.content).join(' ')))return deliver({answer:sourcesLast(responseLanguage(latest)==='es'?mercadoNotice:marketCorrection(latest,body.kind)),source:'local',model:null});
- active++;try{
+ if(!trip&&explicitMarket(latest)&&temucoMention(messages.map(m=>m.content).join(' ')))return await deliver({answer:sourcesLast(responseLanguage(latest)==='es'?mercadoNotice:marketCorrection(latest,body.kind)),source:'local',model:null});
  const contextQuery=trip ? trip.destination : parkQuery;
- if(trip&&!places.length)return deliver({source:'local',model:null});
- if(trip&&!(key||groqKey))return deliver({source:'local',model:null});
- if(publicLanding&&(!adult||!(key||groqKey))){const ev=await retrieveOfficial(contextQuery,body.kind);return deliver({answer:sourcesLast(lv06LocalAnswer(latest,contextQuery,body.kind,ev)),source:'local',model:null});}
- if(!await consumeUser(adult.sub)){await secLog('user_ai_limit');return json(res,429,{error:'Alcanzaste el límite diario de consultas. Intenta mañana.'});}
+ if(trip&&!places.length)return await deliver({source:'local',model:null});
+ if(trip&&!(key||groqKey))return await deliver({source:'local',model:null});
+ if(publicLanding&&(!adult||!(key||groqKey))){const ev=await retrieveOfficial(contextQuery,body.kind);return await deliver({answer:sourcesLast(lv06LocalAnswer(latest,contextQuery,body.kind,ev)),source:'local',model:null});}
+ if(!await consumeUser(adult.sub)){askTrace('internal_daily_limit');await secLog('user_ai_limit');return json(res,429,{code:'internal_daily_limit',error:'Alcanzaste el límite diario de tu cuenta. Vuelve a intentar tras el reinicio de la cuota.'});}
   const evidence=trip ? [] : await retrieveOfficial(contextQuery,body.kind);
  const knowledge=trip ? [] : await lv09Retrieve(contextQuery);
  const knowledgeContext=knowledge.map((k,i)=>'[P'+(i+1)+'] '+k.title+' | '+k.commune+' | '+k.source_name+' | '+(k.page_ref||'sin página')+' | '+(k.source_url||'sin enlace')+'\n'+String(k.content).slice(0,2400)).join('\n---\n');
@@ -866,8 +892,8 @@ const payload=JSON.stringify({systemInstruction:{parts:[{text:modelInstruction}]
   const current=route.id, provider=route.provider, slot=provider+':'+current;
   if((cooldown.get(slot)||0)>Date.now())continue;
   const remaining=deadline-Date.now();if(remaining<3000)break;
-  if(publicLanding&&!await secTake('ai:global',150)){await secLog('global_ai_limit');await secMail('global_ai_limit');break;}
-  let upstream,data,status;
+  if(publicLanding&&!await secTake('ai:global',150)){askTrace('internal_global_provider_limit');await secLog('global_ai_limit');await secMail('global_ai_limit');break;}
+  let upstream,data,status,networkError;
   try{
    if(provider==='gemini'){
     upstream=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(current)}:generateContent`,{
@@ -881,20 +907,24 @@ const payload=JSON.stringify({systemInstruction:{parts:[{text:modelInstruction}]
      signal:AbortSignal.timeout(Math.min(remaining,20000))
     });
    }
-   status=upstream.status;data=await upstream.json().catch(()=>null);
-  }catch(err){status=err.name==='TimeoutError'||err.name==='AbortError'?504:503;}
+   status=upstream.status;
+   try{data=await upstream.json();}catch(error){if(upstream.ok)askTrace('provider_json_invalid',{provider,model:current,status,errorName:error.name});}
+  }catch(error){
+   networkError=error.name;status=error.name==='TimeoutError'||error.name==='AbortError'?504:503;
+  }
   tried.push(slot+':'+status);
-   console.info('Lorvia IA',askId,provider,current,status);
+   const attempt=networkError?(status===504?'provider_timeout':'provider_network_error'):
+    status===429?'provider_quota':status>=500?'provider_unavailable':upstream?.ok?'provider_http_ok':'provider_http_rejected';
+   askTrace(attempt,{provider,model:current,status,...(networkError?{errorName:networkError}:{})});
    await lv04LogUsage(provider,current,status,data);
   if(upstream?.ok){
    const answer=provider==='gemini'?data?.candidates?.[0]?.content?.parts?.filter(p=>!p.thought&&typeof p.text==='string').map(p=>p.text).join('\n'):data?.choices?.[0]?.message?.content;
-   if(typeof answer==='string'&&answer.trim()){if(trip){const selection=readSelection(answer,trip,places);if(!selection)continue;return deliver({selection,model:current,source:provider});}if(marketMention(answer)&&temucoMention(answer+' '+contextQuery)){console.warn('Recomendación excluida: se prueba otro modelo');continue;}console.log('IA OK',provider,current);return deliver({answer:sourcesLast(cleanAnswer(answer)),model:current,source:provider});}
+   if(typeof answer==='string'&&answer.trim()){if(trip){const selection=readSelection(answer,trip,places);if(!selection){askTrace('provider_output_rejected',{provider,model:current,reason:'invalid_itinerary'});continue;}return await deliver({selection,model:current,source:provider});}if(marketMention(answer)&&temucoMention(answer+' '+contextQuery)){askTrace('provider_output_rejected',{provider,model:current,reason:'recommendation_validation'});continue;}const cleaned=sourcesLast(cleanAnswer(answer));if(!cleaned){askTrace('provider_output_rejected',{provider,model:current,reason:'empty_after_normalization'});continue;}return await deliver({answer:cleaned,model:current,source:provider});}
    const blocked=data?.promptFeedback?.blockReason||data?.candidates?.some(c=>['SAFETY','PROHIBITED_CONTENT','BLOCKLIST','SPII','RECITATION'].includes(c.finishReason))||data?.choices?.some(c=>c.finish_reason==='content_filter');
    if(blocked)return json(res,422,{error:'Lorvia no puede responder a esa consulta. Prueba con otra pregunta de viaje.'});
-   console.warn('Lorvia IA: respuesta vacía o inválida',askId,provider);
+   askTrace('provider_output_rejected',{provider,model:current,reason:data?'empty_answer':'invalid_json'});
    continue;
   }
-  console.error('IA API status',provider,status,current);
   if(status===429){const retry=Number(upstream?.headers?.get('retry-after'));cooldown.set(slot,Date.now()+Math.max(60000,Number.isFinite(retry)?Math.min(retry*1000,300000):0));continue;}
   if([401,403,404].includes(status)){cooldown.set(slot,Date.now()+300000);continue;}
   if([408,500,502,503,504].includes(status)){cooldown.set(slot,Date.now()+30000);continue;}
@@ -904,10 +934,10 @@ const payload=JSON.stringify({systemInstruction:{parts:[{text:modelInstruction}]
   if(blocked)return json(res,422,{error:'Lorvia no puede responder a esa consulta. Prueba con otra pregunta de viaje.'});
   continue;
  }
- console.warn('IA fallback local',tried.join(', ')||'modelos en pausa');
- return deliver({answer:trip?undefined:sourcesLast(lv06LocalAnswer(latest,contextQuery,body.kind,evidence)),source:'local',model:null});
-}finally{active--;}
+ askTrace('local_fallback',{attempts:tried.length});
+ return await deliver({answer:trip?undefined:sourcesLast(lv06LocalAnswer(latest,contextQuery,body.kind,evidence)),source:'local',model:null});
+}finally{active--;pendingAsk.delete(requestKey);}
 
-}catch(err){console.error(err.name);if(!res.headersSent)json(res,500,{error:err.message==='DatabaseUnavailable'||err.message==='DatabaseNotConfigured'?'No se pudo conectar con la base de datos. Intenta nuevamente.':err.name==='TimeoutError'?'La conexión tardó demasiado. Intenta nuevamente.':'Error de servidor. Intenta nuevamente.'});else res.end();}});
+}catch(err){if(askTrace)askTrace('processing_failed',{errorName:err.name,category:/^Database/.test(err.message)?'database':'application'});else console.error(err.name);if(!res.headersSent)json(res,500,{error:err.message==='DatabaseUnavailable'||err.message==='DatabaseNotConfigured'?'No se pudo conectar con la base de datos. Intenta nuevamente.':err.name==='TimeoutError'?'La conexión tardó demasiado. Intenta nuevamente.':'Error de servidor. Intenta nuevamente.'});else res.end();}});
 server.requestTimeout=90000;server.headersTimeout=15000;server.keepAliveTimeout=5000;
 server.listen(port,host,()=>console.log(`Lorvia: http://${host}:${port} · ${key?'Gemini configurado: '+model:'Gemini no configurado'} · ${groqKey?'Groq configurado: '+groqModel:'Groq no configurado'}`));

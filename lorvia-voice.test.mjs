@@ -5,6 +5,10 @@ import {tripRequest} from './travel-response.mjs';
 
 test('decodes JSON and contains the Safari exception and non-JSON responses in Spanish',async()=>{
   const messages=[{role:'user',content:'Pucón, $400.000'}];
+  await assert.rejects(requestLorvia(messages,'chat',null,async()=>Response.json({code:'internal_concurrency'},{status:503})),
+    error=>error.code==='internal_concurrency'&&!/límite|cuota/i.test(error.message));
+  await assert.rejects(requestLorvia(messages,'chat',null,async()=>Response.json({code:'internal_daily_limit'},{status:429})),
+    error=>error.code==='internal_daily_limit'&&/límite diario/.test(error.message));
   const response=await requestLorvia(messages,'chat',null,async(url,options)=>{
     assert.equal(url,'/api/ask');
     assert.equal(JSON.parse(options.body).messages[0].content,'Pucón, $400.000');
@@ -66,7 +70,7 @@ test('ten automatic voice turns alternate capture and speech, support interrupti
       assert.equal(container.dataset.voiceState,'listening');
       const recognizer=recognitions.at(-1);
       recognizer.onresult({results:[Object.assign([{transcript:'Consulta '+turn}],{isFinal:true})]});
-      recording=false;recognizer.onend();
+      recording=false;recognizer.onend();recognizer.onend();
       assert.equal(container.dataset.voiceState,'thinking');
       get('send').disabled=false;
       browser.lorviaVoiceAnswer(null,'Respuesta **de prueba** https://example.test/pagina',{language:'es'});
