@@ -10,7 +10,7 @@
 - **Blueprint:** `lorvia-staging` (`exs-dcg3mijl550s73e6i2bg`), rama `launch-readiness/public-brand-planner`, sincronización automática desactivada. El servicio también tiene auto-deploy desactivado.
 - **Versión desplegada:** `65f2816c756378f9a1149b0e20bdb316529c39f7` (`fix: isolate OAuth and health checks for staging`). Build y deploy terminaron con estado `live`.
 - **Health check:** `/health` devolvió `200` y `{'ok':true}`. La página principal cargó y mostró la marca Lorvia, el aviso público de actualizaciones y el aviso de que Google OAuth y la base de datos requieren configuración.
-- Render confirmó una compilación correcta. La consulta de registros devolvió un error temporal 503 del servicio de lectura de logs; por eso los logs de aplicación todavía no quedan auditados.
+- Los logs revisados muestran checkout de esta rama, Node 26.15.0, `npm install` correcto (0 vulnerabilidades en npm audit), build exitoso y arranque normal. La aplicación registró que Gemini y Groq no están configurados; no se observaron errores de inicio. El primer intento de consulta de logs devolvió 503, pero la lectura posterior sí funcionó.
 
 ## Aislamiento
 
@@ -53,7 +53,7 @@ No se crearon usuarios ficticios porque el login requiere Supabase y OAuth. Tras
 3. Probar lectura/modificación cruzada de historial y negocios, endpoints administrativos, RLS, RPC patrimonial y búsqueda `lorvia_knowledge_search`.
 4. Hacer consultas sintéticas con Gemini y Groq, confirmar respuesta completa, respaldo, registro de uso y errores en logs.
 5. Probar el botón `Planifica tu viaje`, navegación `#trip`, validación, presupuesto, accesibilidad, fuentes, PDF y tarjetas en móvil.
-6. Revisar registros de Render cuando vuelva el servicio de logs. La consulta actual no devolvió registros por un fallo temporal de lectura.
+6. Después de añadir credenciales nuevas, revisar los logs del flujo de autenticación, ambos proveedores de IA y las consultas sintéticas.
 
 ## Reversión y límites
 
