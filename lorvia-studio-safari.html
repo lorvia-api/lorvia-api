@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lorvia Studio — Centro de operaciones</title>
+<style>
+:root{--ink:#17231f;--muted:#78847e;--line:#e8ece8;--paper:#f6f8f5;--white:#fff;--green:#245b49;--green2:#dcebe2;--mint:#edf5ef;--gold:#b78a4a;--shadow:0 12px 35px rgba(24,45,34,.06)}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input{font:inherit}button{cursor:pointer}.app{display:flex;min-height:100vh}.sidebar{width:252px;background:#fff;border-right:1px solid var(--line);padding:22px 15px;display:flex;flex-direction:column;position:fixed;inset:0 auto 0 0;z-index:5}.brand{display:flex;align-items:center;gap:11px;padding:2px 10px 26px}.mark{width:36px;height:36px;border-radius:12px;background:var(--green);color:#fff;display:grid;place-items:center;font-family:Georgia,serif;font-size:22px}.brand strong{font-family:Georgia,serif;font-size:20px;letter-spacing:-.5px}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:1.8px;text-transform:uppercase;margin-top:1px}.workspace{margin:0 5px 20px;padding:11px 12px;background:#f7f9f6;border:1px solid var(--line);border-radius:11px}.workspace small{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:1px}.workspace b{display:block;margin-top:4px;font-size:12px}.nav-label{font-size:10px;color:#9aa39d;text-transform:uppercase;letter-spacing:1.25px;padding:12px 12px 7px}.nav{display:grid;gap:3px}.nav button{border:0;background:transparent;text-align:left;color:#5e6b64;padding:10px 12px;border-radius:9px;display:flex;align-items:center;gap:12px;font-size:13px}.nav button:hover{background:#f5f8f5}.nav button.active{background:var(--mint);color:var(--green);font-weight:650}.ico{width:18px;text-align:center;font-size:16px;opacity:.9}.nav .count{margin-left:auto;background:#e5eee7;color:var(--green);font-size:10px;padding:2px 7px;border-radius:20px}.sidebar-bottom{margin-top:auto;border-top:1px solid var(--line);padding:14px 7px 0}.profile{display:flex;align-items:center;gap:10px}.avatar{width:34px;height:34px;border-radius:50%;background:#e7eee7;color:var(--green);display:grid;place-items:center;font-weight:700}.profile b{font-size:12px;display:block}.profile small{font-size:11px;color:var(--muted)}.main{margin-left:252px;width:calc(100% - 252px);min-height:100vh}.topbar{height:72px;background:rgba(255,255,255,.88);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 36px;position:sticky;top:0;z-index:4;backdrop-filter:blur(12px)}.crumb{font-size:12px;color:var(--muted)}.crumb b{color:var(--ink);font-weight:600}.top-actions{display:flex;align-items:center;gap:12px}.search{width:245px;background:#f7f9f6;border:1px solid var(--line);border-radius:9px;padding:9px 12px;color:#77827c;display:flex;gap:8px}.search input{border:0;outline:0;background:transparent;width:100%;font-size:12px}.icon-btn{width:36px;height:36px;border:1px solid var(--line);background:#fff;border-radius:9px;color:#68756d}.content{max-width:1440px;margin:auto;padding:34px 36px 55px}.page-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:25px}.eyebrow{font-size:10px;letter-spacing:1.7px;text-transform:uppercase;color:var(--green);font-weight:700}.page-head h1{font:34px/1.12 Georgia,serif;letter-spacing:-.8px;margin:7px 0}.page-head p{color:var(--muted);margin:0;font-size:13px}.btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:10px 14px;color:var(--ink);font-size:12px;font-weight:600}.btn.primary{background:var(--green);border-color:var(--green);color:#fff}.btn.soft{background:var(--mint);border-color:#d9e8dc;color:var(--green)}.btn:hover{filter:brightness(.98);transform:translateY(-1px)}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:24px 0}.stat{background:#fff;border:1px solid var(--line);border-radius:13px;padding:17px 18px;box-shadow:var(--shadow)}.stat-top{display:flex;justify-content:space-between;color:var(--muted);font-size:11px}.stat-icon{width:28px;height:28px;border-radius:8px;background:var(--mint);color:var(--green);display:grid;place-items:center}.stat strong{display:block;font:27px Georgia,serif;margin:12px 0 4px}.stat small{color:var(--muted);font-size:10px}.layout{display:grid;grid-template-columns:1.55fr 1fr;gap:16px}.panel{background:#fff;border:1px solid var(--line);border-radius:13px;padding:19px;box-shadow:var(--shadow);margin-bottom:16px}.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}.panel h3{margin:0;font:19px Georgia,serif}.panel-head small{color:var(--muted);font-size:11px}.activity{display:grid;gap:0}.activity-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #f0f2ef}.activity-row:last-child{border:0}.activity-icon{width:34px;height:34px;border-radius:10px;background:#f2f6f2;display:grid;place-items:center;color:var(--green)}.activity-row b{font-size:12px;display:block}.activity-row small{font-size:10px;color:var(--muted)}.activity-row time{margin-left:auto;color:#9aa39d;font-size:10px}.quick{display:grid;grid-template-columns:1fr 1fr;gap:9px}.quick button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:14px;text-align:left;color:var(--ink)}.quick button:hover{background:#f7faf7;border-color:#cdded1}.quick span{display:block;font-size:19px;margin-bottom:9px}.quick b{font-size:11px;display:block}.quick small{color:var(--muted);font-size:10px}.notice{background:#f3f7f2;border:1px solid #e3ece2;border-radius:10px;padding:13px;margin-top:14px;color:#52675a;font-size:11px}.status{display:inline-flex;align-items:center;gap:5px;font-size:10px;color:#55765f;background:#edf5ee;padding:4px 8px;border-radius:20px}.dot{width:6px;height:6px;background:#5d9a69;border-radius:50%}.module-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.module-card{background:#fff;border:1px solid var(--line);border-radius:13px;padding:19px;box-shadow:var(--shadow);min-height:150px;cursor:pointer}.module-card:hover{border-color:#b7cdbd;transform:translateY(-2px)}.module-card .big{font-size:23px;margin-bottom:17px}.module-card h3{font:18px Georgia,serif;margin:0 0 5px}.module-card p{font-size:11px;color:var(--muted);margin:0}.table{width:100%;border-collapse:collapse}.table th{text-align:left;color:#8a958e;font-size:10px;text-transform:uppercase;letter-spacing:.8px;font-weight:600;padding:10px;border-bottom:1px solid var(--line)}.table td{padding:13px 10px;border-bottom:1px solid #f0f2ef;font-size:11px}.table tr:last-child td{border:0}.table b{font-size:12px}.muted{color:var(--muted)}.tag{display:inline-block;background:#f0f4f0;color:#5c7462;padding:4px 8px;border-radius:20px;font-size:10px}.empty{padding:45px 20px;text-align:center;color:var(--muted)}.empty strong{display:block;color:var(--ink);font:21px Georgia,serif;margin-bottom:7px}.section-actions{display:flex;gap:8px}.mobile-toggle{display:none}
+@media(max-width:1050px){.sidebar{width:220px}.main{margin-left:220px;width:calc(100% - 220px)}.cards{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}.module-grid{grid-template-columns:repeat(2,1fr)}.content{padding:28px 24px}.topbar{padding:0 24px}}
+@media(max-width:700px){.sidebar{transform:translateX(-100%);transition:.2s;width:260px;box-shadow:var(--shadow)}.sidebar.open{transform:translateX(0)}.main{margin:0;width:100%}.topbar{height:60px;padding:0 15px}.mobile-toggle{display:inline-block}.search{width:min(42vw,210px)}.content{padding:24px 15px}.page-head{align-items:flex-start;flex-direction:column}.page-head h1{font-size:29px}.cards{gap:9px}.stat{padding:13px}.stat strong{font-size:23px}.module-grid{grid-template-columns:1fr 1fr}.module-card{padding:14px;min-height:140px}.panel{padding:15px;overflow-x:auto}.quick{grid-template-columns:1fr 1fr}.top-actions{gap:7px}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar" id="sidebar">
+ <div class="brand"><div class="mark">L</div><div><strong>lorvia</strong><small>studio</small></div></div>
+ <div class="workspace"><small>Espacio de trabajo</small><b>Viaja con Lorvia　⌄</b></div>
+ <div class="nav-label">General</div>
+ <nav class="nav">
+  <button class="active" data-page="inicio"><span class="ico">◫</span>Inicio</button>
+ </nav>
+ <div class="nav-label">Gestión territorial</div>
+ <nav class="nav">
+  <button data-page="territorios"><span class="ico">⌖</span>Territorios</button>
+  <button data-page="biblioteca"><span class="ico">▤</span>Mi biblioteca <span class="count">Privada</span></button>
+  <button data-page="fuentes"><span class="ico">◎</span>Fuentes externas</button>
+  <button data-page="rutas"><span class="ico">⌁</span>Rutas y experiencias</button>
+ </nav>
+ <div class="nav-label">Negocio</div>
+ <nav class="nav">
+  <button data-page="cartas"><span class="ico">▧</span>Cartas digitales</button>
+  <button data-page="empresas"><span class="ico">▣</span>Empresas y clientes</button>
+  <button data-page="contenidos"><span class="ico">▱</span>Contenidos</button>
+ </nav>
+ <div class="nav-label">Sistema</div>
+ <nav class="nav">
+  <button data-page="inteligencia"><span class="ico">✳</span>Inteligencia Lorvia</button>
+  <button data-page="analitica"><span class="ico">▥</span>Analítica</button>
+  <button data-page="usuarios"><span class="ico">♙</span>Usuarios y permisos</button>
+  <button data-page="configuracion"><span class="ico">⚙</span>Configuración</button>
+ </nav>
+ <div class="sidebar-bottom"><div class="profile"><div class="avatar">L</div><div><b>Administración</b><small>Propietaria del espacio</small></div></div></div>
+</aside>
+<main class="main">
+ <header class="topbar">
+  <div style="display:flex;align-items:center;gap:12px"><button class="icon-btn mobile-toggle" id="toggle">☰</button><div class="crumb">Lorvia Studio <span style="padding:0 6px;color:#c2c9c3">/</span> <b id="crumb">Inicio</b></div></div>
+  <div class="top-actions"><label class="search">⌕ <input id="globalSearch" placeholder="Buscar en Lorvia…"></label><button class="icon-btn" title="Notificaciones">♧</button><div class="avatar">L</div></div>
+ </header>
+ <section class="content" id="content">
+ <div class="page-head">
+  <div><div class="eyebrow">CENTRO DE OPERACIONES</div><h1>Buenos días.</h1><p>Este es el estado general de tu espacio de trabajo.</p></div>
+  <button class="btn" type="button">⚙ Configurar espacio</button>
+ </div>
+ <div class="cards">
+  <div class="stat"><div class="stat-top">Documentos en biblioteca</div><strong>—</strong><small>Conecta la biblioteca para ver el total real</small></div>
+  <div class="stat"><div class="stat-top">Territorios</div><strong>La Araucanía</strong><small>Territorio inicial</small></div>
+  <div class="stat"><div class="stat-top">Cartas digitales</div><strong>—</strong><small>Datos aún no conectados</small></div>
+  <div class="stat"><div class="stat-top">Estado del sistema</div><strong>Prototipo</strong><small>No conectado a producción</small></div>
+ </div>
+ <div class="panel" style="margin-top:18px"><div class="panel-head"><h3>Tu espacio de trabajo</h3><span class="status">Vista de demostración</span></div>
+  <p class="muted">Lorvia Studio reúne la gestión territorial, tu biblioteca privada, las cartas digitales y las herramientas de inteligencia en un solo espacio.</p>
+  <div class="module-grid">
+   <div class="module-card"><div class="big">⌖</div><h3>Territorios</h3><p>Destinos, comunas, atractivos y datos territoriales.</p></div>
+   <div class="module-card"><div class="big">▤</div><h3>Mi biblioteca</h3><p>Documentos propios, privados y organizados.</p></div>
+   <div class="module-card"><div class="big">▧</div><h3>Cartas digitales</h3><p>Creación y administración de cartas para establecimientos.</p></div>
+  </div>
+ </div>
+ <p class="muted" style="margin-top:18px">Si estás viendo esta pantalla, el archivo cargó correctamente. Los módulos son una demostración visual; todavía no guardan ni consultan datos reales.</p>
+</section>
+</main>
+</div>
+<script>
+const pages={
+ inicio:{eyebrow:"CENTRO DE OPERACIONES",title:"Buenos días.",desc:"Este es el estado general de tu espacio de trabajo.",body:`
+ <div class="cards">
+  <div class="stat"><div class="stat-top">Documentos en biblioteca <span class="stat-icon">▤</span></div><strong>—</strong><small>Conecta la biblioteca para ver el total real</small></div>
+  <div class="stat"><div class="stat-top">Destinos gestionados <span class="stat-icon">⌖</span></div><strong>—</strong><small>La Araucanía como territorio inicial</small></div>
+  <div class="stat"><div class="stat-top">Cartas digitales <span class="stat-icon">▧</span></div><strong>—</strong><small>Cartas publicadas y borradores</small></div>
+  <div class="stat"><div class="stat-top">Estado de servicios <span class="stat-icon">✳</span></div><strong style="font:18px system-ui;margin:19px 0 12px">Sin conexión</strong><small>Este prototipo aún no consulta producción</small></div>
+ </div>
+ <div class="layout"><div>
+  <div class="panel"><div class="panel-head"><h3>Actividad reciente</h3><small>Vista de demostración</small></div>
+   <div class="activity">
+    <div class="activity-row"><div class="activity-icon">▤</div><div><b>Biblioteca territorial</b><small>Espacio preparado para tus documentos privados</small></div><time>—</time></div>
+    <div class="activity-row"><div class="activity-icon">▧</div><div><b>Cartas digitales</b><small>Módulo preparado para integrar la rama existente</small></div><time>—</time></div>
+    <div class="activity-row"><div class="activity-icon">⌖</div><div><b>Territorio inicial</b><small>Región de La Araucanía</small></div><time>—</time></div>
+   </div>
+  </div>
+  <div class="panel"><div class="panel-head"><h3>Áreas de trabajo</h3><small>Acceso directo</small></div><div class="module-grid">
+   <div class="module-card" onclick="go('biblioteca')"><div class="big">▤</div><h3>Mi biblioteca</h3><p>Documentos propios y conocimiento territorial.</p></div>
+   <div class="module-card" onclick="go('cartas')"><div class="big">▧</div><h3>Cartas digitales</h3><p>Editor, establecimientos y códigos QR.</p></div>
+   <div class="module-card" onclick="go('territorios')"><div class="big">⌖</div><h3>Territorios</h3><p>Destinos, comunas y atractivos turísticos.</p></div>
+  </div></div>
+ </div><div>
+  <div class="panel"><div class="panel-head"><h3>Acciones rápidas</h3><small>Crear y gestionar</small></div><div class="quick">
+   <button onclick="go('biblioteca')"><span>＋</span><b>Incorporar documento</b><small>Biblioteca privada</small></button>
+   <button onclick="go('cartas')"><span>▧</span><b>Crear carta digital</b><small>Nuevo establecimiento</small></button>
+   <button onclick="go('territorios')"><span>⌖</span><b>Añadir destino</b><small>Catálogo territorial</small></button>
+   <button onclick="go('contenidos')"><span>✎</span><b>Crear contenido</b><small>Publicación web</small></button>
+  </div><div class="notice">Este entorno es un prototipo visual. No está conectado a la base de datos ni puede publicar cambios todavía.</div></div>
+  <div class="panel"><div class="panel-head"><h3>Territorio inicial</h3><span class="status"><i class="dot"></i> Definido</span></div><div style="font:25px Georgia,serif;margin:5px 0">La Araucanía</div><p class="muted" style="font-size:11px">Arquitectura preparada para crecer progresivamente a las demás regiones de Chile.</p><button class="btn soft" onclick="go('territorios')">Gestionar territorio →</button></div>
+ </div></div>`},
+ territorios:{eyebrow:"CONOCIMIENTO TERRITORIAL",title:"Territorios",desc:"Administra la estructura geográfica y los destinos de Lorvia.",body:`<div class="panel"><div class="panel-head"><h3>Territorios</h3><button class="btn primary" onclick="alert('Acción de demostración: aún no conectada')">＋ Añadir territorio</button></div><table class="table"><thead><tr><th>Región</th><th>Estado</th><th>Alcance</th></tr></thead><tbody><tr><td><b>La Araucanía</b><br><span class="muted">Territorio inicial</span></td><td><span class="tag">En preparación</span></td><td>Región piloto</td></tr><tr><td><b>Otras regiones de Chile</b><br><span class="muted">Expansión futura</span></td><td><span class="tag">Planificado</span></td><td>Nacional</td></tr></tbody></table></div>`},
+ biblioteca:{eyebrow:"ARCHIVO PRIVADO",title:"Mi biblioteca",desc:"Tu conocimiento territorial, organizado y bajo tu control.",body:`<div class="panel"><div class="panel-head"><div><h3>Biblioteca documental privada</h3><small>Los originales no son visibles para usuarios públicos.</small></div><span class="status">🔒 Solo propietaria</span></div><div class="empty"><div style="font-size:30px;margin-bottom:10px">▤</div><strong>Tu biblioteca comienza aquí</strong>En la versión conectada podrás subir PDF, Word, Excel, imágenes y fichas territoriales.<br><br><button class="btn primary" onclick="alert('La carga de documentos se habilitará al conectar almacenamiento privado.')">＋ Incorporar documentos</button></div></div><div class="module-grid"><div class="module-card"><div class="big">◫</div><h3>Procesamiento</h3><p>Extracción de texto, OCR e indexación RAG.</p></div><div class="module-card"><div class="big">⟳</div><h3>Versiones</h3><p>Historial documental sin sobrescribir originales.</p></div><div class="module-card"><div class="big">✓</div><h3>Validación</h3><p>Vigencia, fuentes y autorización de uso.</p></div></div>`},
+ fuentes:{eyebrow:"FUENTES Y EVIDENCIA",title:"Fuentes externas",desc:"Separa las fuentes oficiales y externas de tu archivo propio.",body:`<div class="panel"><div class="panel-head"><h3>Fuentes registradas</h3><button class="btn primary" onclick="alert('Acción pendiente de integración')">＋ Añadir fuente</button></div><div class="empty"><strong>Aún no hay fuentes conectadas</strong>Cuando se integre este módulo podrás registrar organismos, enlaces, fechas de consulta y vigencia.</div></div>`},
+ rutas:{eyebrow:"PRODUCTO TURÍSTICO",title:"Rutas y experiencias",desc:"Organiza itinerarios, circuitos y experiencias territoriales.",body:`<div class="panel"><div class="panel-head"><h3>Rutas y experiencias</h3><button class="btn primary" onclick="alert('Acción pendiente de integración')">＋ Crear experiencia</button></div><div class="empty"><strong>Tu catálogo de experiencias</strong>Podrás gestionar rutas, temporadas, accesibilidad, condiciones y atractivos asociados.</div></div>`},
+ cartas:{eyebrow:"SOLUCIONES PARA ESTABLECIMIENTOS",title:"Cartas digitales",desc:"Crea, personaliza y administra cartas digitales desde un solo lugar.",body:`<div class="panel"><div class="panel-head"><div><h3>Gestión de cartas</h3><small>El módulo existente se integrará aquí, conservando su lógica de borradores, revisión y QR.</small></div><button class="btn primary" onclick="alert('La creación se habilitará al conectar el módulo de cartas.')">＋ Crear carta</button></div><div class="empty"><div style="font-size:30px;margin-bottom:10px">▧</div><strong>Un editor visual, no solo un formulario</strong>La experiencia final permitirá gestionar categorías, productos, fotografías, precios, idiomas, identidad visual y publicación.<br><br><span class="tag">Integración pendiente</span></div></div><div class="module-grid"><div class="module-card"><div class="big">✎</div><h3>Editor visual</h3><p>Diseño y personalización de cada carta.</p></div><div class="module-card"><div class="big">⌗</div><h3>Códigos QR</h3><p>Enlaces estables y publicación.</p></div><div class="module-card"><div class="big">文</div><h3>Multilingüe</h3><p>Idiomas y traducciones revisables.</p></div></div>`},
+ empresas:{eyebrow:"GESTIÓN COMERCIAL",title:"Empresas y clientes",desc:"Administra establecimientos y relaciones comerciales.",body:`<div class="panel"><div class="panel-head"><h3>Establecimientos</h3><button class="btn primary" onclick="alert('Acción pendiente de integración')">＋ Añadir establecimiento</button></div><div class="empty"><strong>Tu cartera de clientes</strong>Restaurantes, alojamientos, operadores y emprendimientos turísticos.</div></div>`},
+ contenidos:{eyebrow:"PUBLICACIÓN",title:"Contenidos",desc:"Gestiona la información que se presenta en la experiencia pública.",body:`<div class="panel"><div class="panel-head"><h3>Contenidos públicos</h3><button class="btn primary" onclick="alert('Acción pendiente de integración')">＋ Crear contenido</button></div><div class="empty"><strong>Centro editorial</strong>Descripciones de destinos, fotografías, novedades y material informativo.</div></div>`},
+ inteligencia:{eyebrow:"MOTOR DE CONOCIMIENTO",title:"Inteligencia Lorvia",desc:"Supervisa la recuperación de conocimiento y los proveedores de IA.",body:`<div class="cards"><div class="stat"><div class="stat-top">Motor RAG</div><strong style="font:18px system-ui">Pendiente</strong><small>Estado por verificar</small></div><div class="stat"><div class="stat-top">Gemini</div><strong style="font:18px system-ui">No conectado</strong><small>Sin consulta desde este prototipo</small></div><div class="stat"><div class="stat-top">Grok</div><strong style="font:18px system-ui">No conectado</strong><small>Sin consulta desde este prototipo</small></div><div class="stat"><div class="stat-top">Trazabilidad</div><strong style="font:18px system-ui">Diseño</strong><small>Fuentes y evidencias</small></div></div><div class="panel"><h3>Principio de funcionamiento</h3><p class="muted">Los modelos interpretan el contexto autorizado. No administran la biblioteca, no modifican documentos y no deciden qué información es pública.</p></div>`},
+ analitica:{eyebrow:"RENDIMIENTO",title:"Analítica",desc:"Indicadores que ayudan a tomar decisiones sobre Lorvia.",body:`<div class="panel"><div class="empty"><strong>Analítica todavía no conectada</strong>No se mostrarán cifras inventadas. Aquí aparecerán métricas reales de uso, consultas, cartas digitales y rendimiento cuando se conecten sus fuentes.</div></div>`},
+ usuarios:{eyebrow:"CONTROL DE ACCESO",title:"Usuarios y permisos",desc:"Administra quién puede acceder a cada área de Lorvia Studio.",body:`<div class="panel"><div class="panel-head"><h3>Acceso al espacio</h3><span class="status">Privado</span></div><table class="table"><thead><tr><th>Perfil</th><th>Permisos</th><th>Estado</th></tr></thead><tbody><tr><td><b>Propietaria</b></td><td>Control total</td><td><span class="tag">Diseñado</span></td></tr><tr><td><b>Colaboradores</b></td><td>Por módulo y función</td><td><span class="tag">Futuro</span></td></tr></tbody></table></div>`},
+ configuracion:{eyebrow:"PREFERENCIAS DEL SISTEMA",title:"Configuración",desc:"Identidad, integraciones, seguridad y preferencias generales.",body:`<div class="module-grid"><div class="module-card"><div class="big">◈</div><h3>Identidad visual</h3><p>Marca, logotipo y sistema visual.</p></div><div class="module-card"><div class="big">⌘</div><h3>Integraciones</h3><p>Servicios externos y conexiones.</p></div><div class="module-card"><div class="big">♢</div><h3>Seguridad</h3><p>Sesiones, permisos y auditoría.</p></div></div>`}
+};
+function go(key){const p=pages[key]||pages.inicio;document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===key));document.getElementById('crumb').textContent=p.title;document.getElementById('content').innerHTML=`<div class="page-head"><div><div class="eyebrow">${p.eyebrow}</div><h1>${p.title}</h1><p>${p.desc}</p></div>${key==='inicio'?'<button class="btn" onclick="go(\\'configuracion\\')">⚙ Configurar espacio</button>':''}</div>${p.body}`;document.getElementById('sidebar').classList.remove('open');}
+document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));
+document.getElementById('toggle').addEventListener('click',()=>document.getElementById('sidebar').classList.toggle('open'));
+document.getElementById('globalSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){const q=e.target.value.toLowerCase();const hit=Object.entries(pages).find(([k,v])=>(k+' '+v.title+' '+v.desc).toLowerCase().includes(q));if(hit)go(hit[0]);else alert('No se encontraron módulos para esa búsqueda en el prototipo.')}})
+go('inicio');
+</script>
+</body>
+</html>
